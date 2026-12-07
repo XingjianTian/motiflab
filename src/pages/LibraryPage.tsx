@@ -6,8 +6,13 @@ import { useStudio } from '../context/StudioContext'
 export function LibraryPage() {
   const { songs, selectSong } = useStudio()
   const [query, setQuery] = useState('')
+  const [filter, setFilter] = useState<'all' | 'builtin' | 'custom'>('all')
   const navigate = useNavigate()
-  const filtered = useMemo(() => songs.filter((song) => `${song.title}${song.artist}`.toLowerCase().includes(query.toLowerCase())), [songs, query])
+  const filtered = useMemo(() => songs.filter((song) => {
+    const matchesQuery = `${song.title}${song.artist}`.toLowerCase().includes(query.toLowerCase())
+    const matchesFilter = filter === 'all' || (filter === 'builtin' ? song.source === 'builtin' : song.source !== 'builtin')
+    return matchesQuery && matchesFilter
+  }), [songs, query, filter])
 
   const practice = (song: (typeof songs)[number]) => { selectSong(song); navigate('/practice') }
 
@@ -19,7 +24,7 @@ export function LibraryPage() {
       </header>
       <div className="library-tools">
         <label className="search-field"><Search size={18} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜索歌曲或练习" /></label>
-        <div className="filter-tabs"><button className="active">全部 <span>{songs.length}</span></button><button>正在学习</button><button>已掌握</button></div>
+        <div className="filter-tabs" aria-label="曲库来源筛选"><button className={filter === 'all' ? 'active' : ''} onClick={() => setFilter('all')}>全部 <span>{songs.length}</span></button><button className={filter === 'builtin' ? 'active' : ''} onClick={() => setFilter('builtin')}>内置课程</button><button className={filter === 'custom' ? 'active' : ''} onClick={() => setFilter('custom')}>我的导入</button></div>
       </div>
       <div className="song-table" role="table" aria-label="我的歌曲">
         <div className="song-table-head" role="row"><span>曲目</span><span>调性 / 速度</span><span>当前练习</span><span>来源</span><span /></div>
