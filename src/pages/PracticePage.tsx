@@ -16,6 +16,7 @@ import { Switch } from '../components/ui/Switch'
 import { useStageHeight } from '../hooks/useStageHeight'
 import { useMetronome } from '../hooks/useMetronome'
 import { useMediaQuery } from '../hooks/useMediaQuery'
+import { ADVANCE_CHOICES, ADVANCE_LABELS, ADVANCE_TITLES, resolveAdvance } from '../lib/ribbonLayout'
 import { useSettings } from '../hooks/useSettings'
 import { useToast } from '../hooks/useToast'
 import { useStudio } from '../context/StudioContext'
@@ -698,6 +699,9 @@ function SongPractice({ song }: { song: Song }) {
   }
   const practiceRunning = version === 'score' ? player.kind === 'practice' : practicing
   const listenRunning = version === 'score' ? player.kind === 'listen' : demoPlaying
+  // 谱面推进: page turns at your own pace, smooth scroll when time drives the score (自动)
+  const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)')
+  const advance = resolveAdvance(settings.scoreAdvance, { rhythm, listening: listenRunning, reducedMotion })
 
   const selectStep = (index: number) => {
     const target = Math.max(0, Math.min(index, steps.length - 1))
@@ -892,6 +896,10 @@ function SongPractice({ song }: { song: Song }) {
                   <Switch checked={showHints} onChange={setShowHints} icon={<Lightbulb size={14} />} label="目标提示（H）" />
                   <Switch checked={settings.metronome} onChange={(value) => updateSettings({ metronome: value })} icon={<Timer size={14} />} label="节拍器（M）" hint="跟节拍和听示范时打拍子" />
                   <label className="range-field compact"><span className="select-label">节拍器音量</span><input type="range" min={0} max={100} value={Math.round(settings.metronomeVolume * 100)} onChange={(event) => updateSettings({ metronomeVolume: Number(event.target.value) / 100 })} /><output>{Math.round(settings.metronomeVolume * 100)}%</output></label>
+                  <div className="settings-field"><span className="select-label">谱面推进</span>
+                    <Segmented label="谱面推进" size="sm" value={settings.scoreAdvance} onChange={(value) => updateSettings({ scoreAdvance: value })}
+                      options={ADVANCE_CHOICES.map((value) => ({ value, label: ADVANCE_LABELS[value], title: ADVANCE_TITLES[value] }))} />
+                  </div>
                   <div className="settings-field"><span className="select-label">预备拍</span>
                     <Segmented label="预备拍" size="sm" value={settings.countInBars} onChange={(value) => updateSettings({ countInBars: value })} options={[{ value: 0, label: '无' }, { value: 1, label: '1 小节' }, { value: 2, label: '2 小节' }]} />
                   </div>
@@ -921,6 +929,10 @@ function SongPractice({ song }: { song: Song }) {
           loop={loop}
           loopAnchor={loopAnchor}
           onLoopSelect={(range) => applyLoop(range)}
+          advance={advance}
+          playhead={scoreRunning ? Math.max(player.beat, player.startBeat) : null}
+          waiting={scoreRunning && player.waiting}
+          flowBpm={version === 'sequence' && demoPlaying ? bpm : null}
         />
         <div className="score-navigation">
           <button onClick={() => selectStep(displayIndex - 1)} disabled={displayIndex === 0} aria-label="上一位置"><ChevronLeft size={15} /><span>上一位置</span></button>

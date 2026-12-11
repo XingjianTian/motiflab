@@ -67,6 +67,8 @@ export function useScorePlayer({ score, isTarget, bpm, meter, timing, mapNote, o
   const [kind, setKind] = useState<ScoreRunKind | null>(null)
   const [beat, setBeat] = useState(0)
   const [waiting, setWaiting] = useState(false)
+  /** where the current run starts (its count-in plays before this beat) */
+  const [startBeat, setStartBeat] = useState(0)
   const [stats, setStats] = useState({ hit: 0, miss: 0, wrong: 0 })
   const run = useRef<{
     kind: ScoreRunKind
@@ -141,6 +143,7 @@ export function useScorePlayer({ score, isTarget, bpm, meter, timing, mapNote, o
     run.current = current
     setStats({ hit: 0, miss: 0, wrong: 0 })
     setWaiting(false)
+    setStartBeat(fromBeat)
     setKind(nextKind)
 
     const waitMode = nextKind === 'practice' && practiceTiming === 'wait'
@@ -262,5 +265,5 @@ export function useScorePlayer({ score, isTarget, bpm, meter, timing, mapNote, o
     return { type: 'wrong', midi: pressed, beat: position }
   }, [])
 
-  return { kind, beat, waiting, stats, start, stop, judge, retime }
+  return { kind, beat, startBeat, waiting, stats, start, stop, judge, retime }
 }

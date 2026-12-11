@@ -1,10 +1,15 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type WheelEvent as ReactWheelEvent } from 'react'
 import type { LoopRange } from '../lib/loop'
 import type { PracticeStep, ScoreNote } from '../types'
 import {
   keySignatureOf, keySignatureSteps, noteValue, spell, staffFor, STAFF_BOTTOM,
   type KeySignature, type Staff,
 } from '../lib/notation'
+import {
+  breakLines, easeInOutCubic, layoutRibbon, lineOf, lineStretch, pageStart, smoothDamp, smoothXAtBeat, unitFor, xAtBeat,
+  type AdvanceMode, type RibbonLayout,
+} from '../lib/ribbonLayout'
+import { useMediaQuery } from '../hooks/useMediaQuery'
 
 type Props = {
   steps: PracticeStep[]
@@ -25,6 +30,14 @@ type Props = {
   onLoopSelect?: (loop: LoopRange) => void
   /** Accessible name of the ribbon */
   label?: string
+  /** How the ribbon follows the music: page turns (default), smooth scroll or two lines */
+  advance?: AdvanceMode
+  /** Continuous playback position in beats while a timed run plays, otherwise null */
+  playhead?: number | null
+  /** The run is holding at the target (等我弹) */
+  waiting?: boolean
+  /** Step-by-step demo: steps advance on a timer at this tempo, so the view can flow between them */
+  flowBpm?: number | null
 }
 
 /** One note of a step as it is written on the grand staff. */
@@ -153,46 +166,6 @@ function StaffNotes({ notes, staff, signature, g }: { notes: StaffNote[]; staff:
   return <Voice notes={notes} staff={staff} stemUp={average < middle} shift={0} signature={signature} g={g} className="voice" />
 }
 
-type StepProps = {
-  step: PracticeStep
-  index: number
-  notes: StaffNote[]
-  current: boolean
-  passed: boolean
-  accompaniment: boolean
-  barline: boolean
-  looped: boolean
-  anchor: boolean
-  signature: KeySignature
-  g: Geometry
-  onSelect: (index: number) => void
-}
-
-const RibbonStep = memo(function RibbonStep({ step, index, notes, current, passed, accompaniment, barline, looped, anchor, signature, g, onSelect }: StepProps) {
-  return (
-    <button
-      type="button"
-      data-index={index}
-      className={`score-step ${current ? 'current' : ''} ${passed ? 'passed' : ''} ${step.chord ? 'chord-change' : ''} ${accompaniment ? 'accompaniment' : ''} ${looped ? 'looped' : ''} ${anchor ? 'loop-anchor' : ''}`}
-      onClick={() => onSelect(index)}
-      aria-label={`第 ${index + 1} 个练习位置，${step.label}`}
-      aria-current={current ? 'step' : undefined}
-    >
-      <span className="bar-number">{String(index + 1).padStart(2, '0')}</span>
-      {step.chord && <span className="step-chord">{step.chord}</span>}
-      <svg className="step-staff" width="100%" height={g.height} aria-hidden="true">
-        <StaffLines g={g} />
-        {barline && <line className="barline" x1="0.5" x2="0.5" y1={g.top} y2={g.bassBottom} />}
-        <svg x="50%" overflow="visible">
-          <StaffNotes notes={notes.filter((note) => note.staff === 'treble')} staff="treble" signature={signature} g={g} />
-          <StaffNotes notes={notes.filter((note) => note.staff === 'bass')} staff="bass" signature={signature} g={g} />
-        </svg>
-      </svg>
-      <strong>{step.numeral}</strong>
-      <small>{step.label}</small>
-    </button>
-  )
-})
 
 /** Clefs, key signature and time signature at the left edge of the ribbon. */
 function StaffHeader({ signature, meter, g }: { signature: KeySignature; meter: number; g: Geometry }) {
@@ -222,8 +195,83 @@ function StaffHeader({ signature, meter, g }: { signature: KeySignature; meter: 
   )
 }
 
-export function ScoreRibbon({ steps, currentIndex, onSelect, compact = false, keyLabel = '1 = C', keyName, meter = 4, score, loop, loopAnchor, onLoopSelect, label = '练习曲谱' }: Props) {
-  const stepsRef = useRef<HTMLDivElement>(null)
+
+type StepProps = {
+  step: PracticeStep
+  index: number
+  notes: StaffNote[]
+  current: boolean
+  passed: boolean
+  accompaniment: boolean
+  /** a bar starts here (bar line drawn on the left) */
+  barStart: boolean
+  /** bar number (or step number for untimed steps) printed at the top left */
+  marker: string | null
+  /** the marker is a bar number (timed scores) rather than a step number */
+  barMarker: boolean
+  looped: boolean
+  anchor: boolean
+  signature: KeySignature
+  g: Geometry
+  width: number
+  onSelect: (index: number) => void
+}
+
+const RibbonStep = memo(function RibbonStep({ step, index, notes, current, passed, accompaniment, barStart, marker, barMarker, looped, anchor, signature, g, width, onSelect }: StepProps) {
+  return (
+    <button
+      type="button"
+      data-index={index}
+      className={`score-step ${width < 52 ? 'narrow' : ''} ${current ? 'current' : ''} ${passed ? 'passed' : ''} ${step.chord ? 'chord-change' : ''} ${accompaniment ? 'accompaniment' : ''} ${looped ? 'looped' : ''} ${anchor ? 'loop-anchor' : ''} ${barStart ? 'bar-start' : ''}`}
+      style={{ width }}
+      onClick={() => onSelect(index)}
+      title={step.label}
+      aria-label={`第 ${index + 1} 个练习位置，${step.label}`}
+      aria-current={current ? 'step' : undefined}
+    >
+      {marker !== null && <span className={`bar-number ${barMarker ? 'at-bar' : ''}`}>{marker}</span>}
+      {step.chord && <span className="step-chord">{step.chord}</span>}
+      <svg className="step-staff" width="100%" height={g.height} aria-hidden="true">
+        <StaffLines g={g} />
+        {barStart && <line className="barline" x1="0.5" x2="0.5" y1={g.top} y2={g.bassBottom} />}
+        <svg x="50%" overflow="visible">
+          <StaffNotes notes={notes.filter((note) => note.staff === 'treble')} staff="treble" signature={signature} g={g} />
+          <StaffNotes notes={notes.filter((note) => note.staff === 'bass')} staff="bass" signature={signature} g={g} />
+        </svg>
+      </svg>
+      <strong>{step.numeral}</strong>
+      <small>{step.label}</small>
+    </button>
+  )
+})
+
+/** Where the fixed playhead sits in smooth-scroll mode (share of the window from the left). */
+const PLAYHEAD = 0.27
+/** Length of an eased page turn. */
+const TURN_MS = 520
+
+type Glide = { from: number; to: number; t0: number; duration: number }
+
+export function ScoreRibbon({
+  steps, currentIndex, onSelect, compact = false, keyLabel = '1 = C', keyName, meter = 4, score, loop, loopAnchor, onLoopSelect, label = '练习曲谱',
+  advance = 'page', playhead = null, waiting = false, flowBpm = null,
+}: Props) {
+  const viewportRef = useRef<HTMLDivElement>(null)
+  const trackRef = useRef<HTMLDivElement>(null)
+  const cursorRef = useRef<HTMLDivElement>(null)
+  const linesRef = useRef<HTMLDivElement>(null)
+  const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)')
+  const [view, setView] = useState(0)
+  useLayoutEffect(() => {
+    const element = viewportRef.current
+    if (!element) return
+    const measure = () => setView(element.clientWidth)
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [])
+
   // mouse drag across steps: a preview range while dragging, a loop on release
   const drag = useRef<{ from: number; to: number; moved: boolean } | null>(null)
   const suppressClick = useRef(false)
@@ -231,7 +279,7 @@ export function ScoreRibbon({ steps, currentIndex, onSelect, compact = false, ke
   const stepAt = (x: number, y: number) => {
     const element = document.elementFromPoint(x, y)?.closest<HTMLElement>('.score-step')
     const index = Number(element?.dataset.index)
-    return element && stepsRef.current?.contains(element) && Number.isFinite(index) ? index : null
+    return element && viewportRef.current?.contains(element) && Number.isFinite(index) ? index : null
   }
   const onPointerDown = (event: ReactPointerEvent) => {
     if (!onLoopSelect || event.pointerType !== 'mouse' || event.button !== 0) return
@@ -257,7 +305,9 @@ export function ScoreRibbon({ steps, currentIndex, onSelect, compact = false, ke
     onLoopSelect(current.from <= current.to ? { start: current.from, end: current.to } : { start: current.to, end: current.from })
   }
   const shownLoop = dragRange ?? loop ?? null
-  const g = useMemo(() => geometry(compact ? 4.5 : 6), [compact])
+  const twoLines = advance === 'lines' && !compact
+  const mode: AdvanceMode = twoLines ? 'lines' : advance === 'lines' ? 'page' : advance
+  const g = useMemo(() => geometry(compact ? 4.5 : twoLines ? 5 : 6), [compact, twoLines])
   const signature = useMemo(() => keySignatureOf(keyLabel, keyName), [keyLabel, keyName])
   // transcribed piano scores mark melody steps; the rest is accompaniment and is drawn lighter
   const hasMelody = steps.some((step) => step.melody)
@@ -279,9 +329,29 @@ export function ScoreRibbon({ steps, currentIndex, onSelect, compact = false, ke
     })
   }, [steps, score, hasMelody])
 
-  // a bar line where a step starts a measure
-  const barlines = useMemo(() => steps.map((step, index) => index > 0 && step.beat !== undefined
-    && Math.abs(step.beat / meter - Math.round(step.beat / meter)) < 1e-3), [steps, meter])
+  // widths follow note length; the beat unit is sized so about 3–4 bars fill the window
+  const layout = useMemo(() => {
+    const unit = unitFor(view, meter, compact ? 4 : 3.5, compact ? [26, 64] : [34, 84])
+    // the narrowest step still fits a chord with accidentals and a jianpu digit
+    const min = compact ? 32 : Math.round(Math.min(44, Math.max(34, view / 30)))
+    return layoutRibbon(steps, meter, { unit, min, max: Math.round(unit * 2.6) })
+  }, [steps, meter, view, compact])
+
+  // bar numbers at bar lines; untimed steps (free play) keep their running number
+  const markers = useMemo(() => steps.map((_, index) => {
+    if (!layout.timed) return { barStart: false, marker: String(index + 1).padStart(2, '0') }
+    const bar = layout.bars[layout.barOf[index]]
+    return bar.start === index ? { barStart: index > 0, marker: String(bar.number) } : { barStart: false, marker: null }
+  }), [steps, layout])
+
+  const rows = useMemo(() => (twoLines ? breakLines(layout, Math.max(1, view)) : []), [twoLines, layout, view])
+  const row = twoLines ? lineOf(rows, Math.max(0, currentIndex)) : 0
+  const lineScale = rows[row] ? lineStretch(rows[row], view) : 1
+  const [rowHeight, setRowHeight] = useState(150)
+  useLayoutEffect(() => {
+    const line = linesRef.current?.querySelector<HTMLElement>('.score-line')
+    if (line && Math.abs(line.offsetHeight - rowHeight) > 0.5) setRowHeight(line.offsetHeight)
+  }, [twoLines, rows, row, g, rowHeight])
 
   // a stable click handler keeps unchanged steps from re-rendering while playback moves
   const selectRef = useRef(onSelect)
@@ -290,58 +360,163 @@ export function ScoreRibbon({ steps, currentIndex, onSelect, compact = false, ke
     if (!suppressClick.current) selectRef.current?.(index)
   }, [])
 
-  // Follow the current position continuously: every step change glides the
-  // ribbon a little so the current note stays about a third from the left,
-  // instead of jumping a whole page once the note leaves the view.
-  const glide = useRef(0)
-  useEffect(() => {
-    const container = stepsRef.current
-    const current = container?.children[currentIndex] as HTMLElement | undefined
-    if (!container || !current) return
-    const max = container.scrollWidth - container.clientWidth
-    const target = Math.max(0, Math.min(max, current.offsetLeft - container.offsetLeft - container.clientWidth / 3 + current.offsetWidth / 2))
-    const start = container.scrollLeft
-    const distance = target - start
-    window.cancelAnimationFrame(glide.current)
-    if (Math.abs(distance) < 1) return
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) { container.scrollLeft = target; return }
-    // one step moves gently; a long jump (clicking the minimap) still glides, just a bit longer
-    const duration = Math.min(700, 260 + Math.abs(distance) * 0.25)
-    const began = performance.now()
-    const tick = (now: number) => {
-      const t = Math.min(1, (now - began) / duration)
-      const eased = 1 - (1 - t) ** 3
-      container.scrollLeft = start + distance * eased
-      if (t < 1) glide.current = window.requestAnimationFrame(tick)
+  // ---- motion: one animation loop moves the track (page / scroll) or the cursor (lines) ----
+  const live = useRef({ mode, layout, view, currentIndex, playhead, waiting, flowBpm, reducedMotion, rows, row, lineScale })
+  const anim = useRef({ offset: 0, velocity: 0, page: Number.NaN, glide: null as Glide | null, frame: 0, last: 0, stepIndex: -2, stepAt: 0, browse: 0, layout: null as RibbonLayout | null, mode: '' })
+  const runRef = useRef<(now: number) => void>(() => undefined)
+  // installed as a layout effect so it exists before the first positioning pass below
+  useLayoutEffect(() => {
+    const a = anim.current
+    const run = (now: number) => {
+      a.frame = 0
+      const L = live.current
+      const track = trackRef.current
+      const cursor = cursorRef.current
+      const dt = a.last ? Math.min(0.05, Math.max(0, (now - a.last) / 1000)) : 1 / 60
+      a.last = now
+      const { layout: lay, view: width, currentIndex: index } = L
+      const fresh = a.layout !== lay || a.mode !== L.mode
+      if (fresh) { a.layout = lay; a.mode = L.mode; a.page = Number.NaN; a.glide = null; a.browse = 0 }
+      if (index !== a.stepIndex) { a.stepIndex = index; a.stepAt = now; a.browse = 0 }
+      const valid = index >= 0 && index < lay.xs.length
+      let beat: number | null = null
+      if (valid && L.playhead !== null) beat = L.playhead
+      else if (valid && L.flowBpm) beat = lay.beats[index] + Math.min(lay.spans[index] * 0.999, (now - a.stepAt) / 1000 * L.flowBpm / 60)
+      const center = valid ? lay.xs[index] + lay.widths[index] / 2 : 0
+      const cursorX = beat !== null ? xAtBeat(lay, beat) : center
+      let busy = beat !== null
+
+      if (L.mode === 'lines') {
+        // the lines slide with CSS; only the cursor moves here
+        const line = L.rows[L.row]
+        if (cursor) {
+          cursor.style.opacity = beat !== null && line ? '1' : '0'
+          if (beat !== null && line) cursor.style.transform = `translate3d(${(cursorX - line.x) * L.lineScale}px,0,0)`
+        }
+      } else if (track && width > 0) {
+        if (L.mode === 'page') {
+          const page = valid ? pageStart(lay, { cursorStep: index, cursorX, start: Number.isNaN(a.page) ? -1e9 : a.page, view: width }) : 0
+          if (page !== a.page) {
+            const instant = fresh || Number.isNaN(a.page) || L.reducedMotion
+            a.glide = instant ? null : { from: a.offset, to: page, t0: now, duration: TURN_MS }
+            a.page = page
+            a.browse = 0
+          }
+          if (a.glide) {
+            const t = Math.min(1, (now - a.glide.t0) / a.glide.duration)
+            a.offset = a.glide.from + (a.glide.to - a.glide.from) * easeInOutCubic(t)
+            if (t < 1) busy = true
+            else a.glide = null
+          } else {
+            const target = Math.max(0, Math.min(Math.max(0, lay.total - width), a.page + a.browse))
+            a.browse = target - a.page
+            a.offset = target
+          }
+          a.velocity = 0
+        } else {
+          // smooth scroll: the score flows past a fixed playhead at a speed tied to playback time;
+          // while waiting the target note settles exactly on the playhead
+          const anchor = beat === null ? center : L.waiting ? xAtBeat(lay, beat) : smoothXAtBeat(lay, beat)
+          const low = -width * PLAYHEAD
+          const target = Math.max(low, Math.min(lay.total + low, anchor - width * PLAYHEAD + a.browse))
+          if (beat === null) a.browse = target - (anchor - width * PLAYHEAD)
+          if (fresh || L.reducedMotion) { a.offset = target; a.velocity = 0 }
+          else {
+            const next = smoothDamp(a.offset, target, a.velocity, beat !== null ? 0.14 : 0.3, dt)
+            a.offset = next.value
+            a.velocity = next.velocity
+            if (Math.abs(target - a.offset) > 0.2 || Math.abs(a.velocity) > 2) busy = true
+            else { a.offset = target; a.velocity = 0 }
+          }
+        }
+        track.style.transform = `translate3d(${-a.offset}px,0,0)`
+        if (cursor) {
+          // page mode: a thin cursor walks across the still notes while the music plays
+          const show = L.mode === 'page' && beat !== null
+          cursor.style.opacity = show ? '1' : '0'
+          if (show) cursor.style.transform = `translate3d(${cursorX}px,0,0)`
+        }
+      }
+      if (busy) a.frame = window.requestAnimationFrame(run)
     }
-    glide.current = window.requestAnimationFrame(tick)
-  }, [currentIndex])
-  useEffect(() => () => window.cancelAnimationFrame(glide.current), [])
+    runRef.current = run
+    return () => { window.cancelAnimationFrame(a.frame); a.frame = 0 }
+  }, [])
+  useLayoutEffect(() => {
+    live.current = { mode, layout, view, currentIndex, playhead, waiting, flowBpm, reducedMotion, rows, row, lineScale }
+    // run now (before paint) unless a frame is already on its way
+    if (!anim.current.frame) runRef.current(performance.now())
+  })
+
+  // idle browsing: a horizontal wheel or trackpad swipe looks ahead or back; the next note brings the view back
+  const onWheel = (event: ReactWheelEvent) => {
+    if (mode === 'lines' || playhead !== null || flowBpm) return
+    const delta = Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.shiftKey ? event.deltaY : 0
+    if (!delta) return
+    const a = anim.current
+    a.browse += delta
+    a.glide = null
+    if (!a.frame) runRef.current(performance.now())
+  }
+
+  const renderStep = (index: number, scale = 1) => (
+    <RibbonStep
+      key={steps[index].id}
+      step={steps[index]}
+      index={index}
+      notes={staffNotes[index]}
+      current={index === currentIndex}
+      passed={index < currentIndex}
+      accompaniment={hasMelody && !steps[index].melody}
+      barStart={markers[index].barStart}
+      marker={markers[index].marker}
+      barMarker={layout.timed}
+      looped={Boolean(shownLoop && index >= shownLoop.start && index <= shownLoop.end)}
+      anchor={loopAnchor === index}
+      signature={signature}
+      g={g}
+      width={scale === 1 ? layout.widths[index] : Math.round(layout.widths[index] * scale * 100) / 100}
+      onSelect={select}
+    />
+  )
 
   return (
-    <div className={`score-ribbon ${compact ? 'compact' : ''} ${dragRange ? 'is-dragging' : ''}`} aria-label={label}>
+    <div className={`score-ribbon advance-${mode} ${compact ? 'compact' : ''} ${dragRange ? 'is-dragging' : ''}`} aria-label={label}>
       <div className="score-key">
-        <StaffHeader signature={signature} meter={meter} g={g} />
-        <span>{keyLabel}</span>
+        {mode === 'lines'
+          ? [0, 1].map((slot) => (
+            <div key={slot} className="score-key-row" style={{ height: rowHeight }}>
+              <StaffHeader signature={signature} meter={meter} g={g} />
+              {slot === 0 && <span>{keyLabel}</span>}
+            </div>
+          ))
+          : <><StaffHeader signature={signature} meter={meter} g={g} /><span>{keyLabel}</span></>}
       </div>
-      <div className="score-steps" ref={stepsRef} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={endDrag} onPointerLeave={() => { if (drag.current && !drag.current.moved) drag.current = null }}>
-        {steps.map((step, index) => (
-          <RibbonStep
-            key={step.id}
-            step={step}
-            index={index}
-            notes={staffNotes[index]}
-            current={index === currentIndex}
-            passed={index < currentIndex}
-            accompaniment={hasMelody && !step.melody}
-            barline={barlines[index]}
-            looped={Boolean(shownLoop && index >= shownLoop.start && index <= shownLoop.end)}
-            anchor={loopAnchor === index}
-            signature={signature}
-            g={g}
-            onSelect={select}
-          />
-        ))}
+      <div className="score-steps" ref={viewportRef} onWheel={onWheel} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={endDrag} onPointerLeave={() => { if (drag.current && !drag.current.moved) drag.current = null }}>
+        {mode === 'lines' ? (
+          <div className="score-lines" ref={linesRef} style={{ height: rowHeight * 2 }}>
+            {[-1, 0, 1, 2].map((slot) => {
+              const line = rows[row + slot]
+              if (!line) return null
+              const scale = lineStretch(line, view)
+              return (
+                <div key={row + slot} className={`score-line ${slot === 0 ? 'is-current' : slot === 1 ? 'is-next' : 'is-off'}`}
+                  style={{ transform: `translateY(${slot * rowHeight}px)` } as CSSProperties} inert={slot < 0 || slot > 1}>
+                  {Array.from({ length: line.end - line.start }, (_, offset) => renderStep(line.start + offset, scale))}
+                  {slot === 0 && <div className="score-cursor" ref={cursorRef} aria-hidden="true" />}
+                </div>
+              )
+            })}
+          </div>
+        ) : (
+          <>
+            <div className="score-track" ref={trackRef}>
+              {steps.map((_, index) => renderStep(index))}
+              <div className="score-cursor" ref={cursorRef} aria-hidden="true" />
+            </div>
+            {mode === 'scroll' && <div className="score-playhead" style={{ left: `${PLAYHEAD * 100}%` }} aria-hidden="true" />}
+          </>
+        )}
       </div>
     </div>
   )
