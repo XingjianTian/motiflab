@@ -17,7 +17,21 @@ export interface MidiTrack {
   notes: MidiNote[];
 }
 
+/** Key signature meta event: sharps (negative = flats) and mode. */
+export interface KeySignature {
+  sharps: number;
+  minor: boolean;
+}
+
+/** Time signature meta event, e.g. 3/4. */
+export interface TimeSignature {
+  numerator: number;
+  denominator: number;
+}
+
 export interface MidiFile {
+  keySignature?: KeySignature;
+  timeSignature?: TimeSignature;
   format: 0 | 1;
   ticksPerBeat: number;
   tracks: MidiTrack[];
@@ -64,10 +78,11 @@ export function parseMidi(bytes: Uint8Array): MidiFile {
 
   const tracks: MidiTrack[] = [];
   const tempoMap: TempoChange[] = [];
+  const meta: { keySignature?: KeySignature; timeSignature?: TimeSignature } = {};
   let durationTicks = 0;
 
   for (let index = 0; index < trackCount; index++) {
-    const track = parseTrack(reader, index, tempoMap);
+    const track = parseTrack(reader, index, tempoMap, meta);
     for (const note of track.notes) {
       durationTicks = Math.max(
         durationTicks,
@@ -82,13 +97,14 @@ export function parseMidi(bytes: Uint8Array): MidiFile {
   }
   tempoMap.sort((a, b) => a.tick - b.tick);
 
-  return { format, ticksPerBeat, tracks, tempoMap, durationTicks };
+  return { format, ticksPerBeat, tracks, tempoMap, durationTicks, ...meta };
 }
 
 function parseTrack(
   reader: ByteReader,
   index: number,
-  tempoMap: TempoChange[]
+  tempoMap: TempoChange[],
+  meta: { keySignature?: KeySignature; timeSignature?: TimeSignature } = {}
 ): MidiTrack {
   const id = reader.readString(4);
   if (id !== "MTrk") {
@@ -134,6 +150,11 @@ function parseTrack(
       if (type === 0x51 && metaLength === 3) {
         const microsecondsPerBeat = (data[0] << 16) | (data[1] << 8) | data[2];
         tempoMap.push({ tick, microsecondsPerBeat });
+      } else if (type === 0x59 && metaLength === 2) {
+        // the first one in the file wins (the starting key)
+        meta.keySignature ??= { sharps: (data[0] << 24) >> 24, minor: data[1] === 1 };
+      } else if (type === 0x58 && metaLength >= 2) {
+        meta.timeSignature ??= { numerator: data[0], denominator: 2 ** data[1] };
       } else if (type === 0x03) {
         name = new TextDecoder("utf-8").decode(data);
       }
@@ -288,4 +309,13 @@ class ByteReader {
   seek(offset: number): void {
     this.offset = offset;
   }
+}
+
+const MAJOR_BY_SHARPS = ['C♭', 'G♭', 'D♭', 'A♭', 'E♭', 'B♭', 'F', 'C', 'G', 'D', 'A', 'E', 'B', 'F♯', 'C♯'];
+const MINOR_BY_SHARPS = ['A♭', 'E♭', 'B♭', 'F', 'C', 'G', 'D', 'A', 'E', 'B', 'F♯', 'C♯', 'G♯', 'D♯', 'A♯'];
+
+/** "G 大调" / "E 小调" from a key signature event. */
+export function keySignatureName(signature: KeySignature): string {
+  const index = Math.max(-7, Math.min(7, signature.sharps)) + 7;
+  return `${(signature.minor ? MINOR_BY_SHARPS : MAJOR_BY_SHARPS)[index]} ${signature.minor ? '小调' : '大调'}`;
 }

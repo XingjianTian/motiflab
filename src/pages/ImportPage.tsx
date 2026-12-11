@@ -1,109 +1,141 @@
 import { useRef, useState } from 'react'
-import { ArrowRight, AudioLines, Check, FileMusic, FolderInput, Info, Music2 } from 'lucide-react'
+import { AudioLines, Check, FolderInput, Piano, Sparkles } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
+import { AudioImport } from '../components/AudioImport'
+import { chordAudioPattern } from '../lib/chords'
+import { GeneratedLeadsheets, LeadsheetGenerate } from '../components/LeadsheetImport'
+import { MidiImport } from '../components/MidiImport'
+import { useLeadsheetBridge, variantInfo } from '../hooks/useLeadsheetBridge'
+import { useToast } from '../hooks/useToast'
 import { useStudio } from '../context/StudioContext'
+import { storageLabel } from '../lib/library'
 import { parseMidi, type MidiFile } from '../lib/midi'
-import { noteName, type PracticeStep } from '../types'
+import { practicePath } from '../lib/progress'
+import type { Song } from '../types'
 
-const numerals: Record<number, string> = { 0: '1', 2: '2', 4: '3', 5: '4', 7: '5', 9: '6', 11: '7' }
+const audioPattern = /\.(mp3|m4a|flac|wav|ogg|mp4|webm)$/i
+const midiPattern = /\.midi?$/i
 
+type Output = 'piano' | 'simple' | 'chords'
+type Picked = { file: File; kind: 'audio' } | { file: File; kind: 'midi'; parsed: MidiFile }
+
+/** One import entry: drop any file, MotifLab detects the type and offers what it can make from it. */
 export function ImportPage() {
-  const [tab, setTab] = useState<'midi' | 'audio'>('midi')
-  const [parsed, setParsed] = useState<MidiFile | null>(null)
-  const [fileName, setFileName] = useState('')
-  const [title, setTitle] = useState('')
-  const [trackIndex, setTrackIndex] = useState(0)
+  const [picked, setPicked] = useState<Picked | null>(null)
+  const [output, setOutput] = useState<Output>('piano')
   const [error, setError] = useState('')
   const [dragging, setDragging] = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
-  const { addSong } = useStudio()
+  const { saveSong, libraryStorage } = useStudio()
+  const { notify } = useToast()
   const navigate = useNavigate()
+  const leadsheet = useLeadsheetBridge()
+
+  /** Save, then say where it went and offer the next step; the page stays here for the next import. */
+  const save = async (song: Song) => {
+    try {
+      const saved = await saveSong(song)
+      notify({
+        message: `已存入曲库：${saved.title}`,
+        detail: `保存在 ${storageLabel(libraryStorage)}`,
+        duration: 10000,
+        actions: [
+          { label: '去练习', onClick: () => navigate(practicePath(saved.id)) },
+          { label: '在曲库中查看', onClick: () => navigate(`/library?song=${encodeURIComponent(saved.id)}`) },
+        ],
+      })
+      setPicked(null)
+      void leadsheet.refresh()
+    } catch (cause) {
+      notify({ tone: 'error', message: '保存失败', detail: cause instanceof Error ? cause.message : undefined })
+      throw cause
+    }
+  }
 
   const readFile = async (file?: File) => {
     if (!file) return
     setError('')
-    setParsed(null)
-    if (!/\.midi?$/i.test(file.name)) {
-      setError('请选择 .mid 或 .midi 文件。')
+    if (midiPattern.test(file.name)) {
+      try {
+        const parsed = parseMidi(new Uint8Array(await file.arrayBuffer()))
+        setPicked({ file, kind: 'midi', parsed })
+      } catch (cause) {
+        setPicked(null)
+        setError(`无法读取这份 MIDI。${cause instanceof Error ? cause.message : ''}`)
+      }
       return
     }
-    try {
-      const result = parseMidi(new Uint8Array(await file.arrayBuffer()))
-      const firstTrack = result.tracks.find((track) => track.notes.length > 0)?.index ?? 0
-      setParsed(result)
-      setTrackIndex(firstTrack)
-      setFileName(file.name)
-      setTitle(file.name.replace(/\.midi?$/i, ''))
-    } catch (cause) {
-      setError(`无法读取这份 MIDI。${cause instanceof Error ? cause.message : ''}`)
+    if (audioPattern.test(file.name)) {
+      setPicked({ file, kind: 'audio' })
+      // keep the chosen output when it works for this file
+      setOutput((current) => current === 'chords' && !chordAudioPattern.test(file.name) ? 'piano' : current)
+      return
     }
+    setPicked(null)
+    setError('不认识这种文件。请选择歌曲音频（MP3、M4A、FLAC、WAV、OGG、MP4、WebM）或 MIDI（.mid）。')
   }
 
-  const createPractice = () => {
-    if (!parsed) return
-    const track = parsed.tracks[trackIndex]
-    if (!track?.notes.length) {
-      setError('这条轨道没有可练习的音符。')
-      return
-    }
-    const groups = new Map<number, typeof track.notes>()
-    track.notes.forEach((note) => groups.set(note.startTick, [...(groups.get(note.startTick) ?? []), note]))
-    const steps: PracticeStep[] = Array.from(groups.entries()).sort(([a], [b]) => a - b).map(([, notes], index) => ({
-      id: `import-${index}`,
-      notes: notes.map((note) => note.pitch),
-      label: notes.map((note) => noteName(note.pitch)).join(' + '),
-      numeral: notes.map((note) => numerals[note.pitch % 12] ?? noteName(note.pitch % 12)).join(' · '),
-      duration: Math.max(...notes.map((note) => note.durationTicks)) / parsed.ticksPerBeat,
-    }))
-    const initialTempo = parsed.tempoMap[0]?.microsecondsPerBeat ?? 500000
-    addSong({
-      id: crypto.randomUUID(), title: title.trim() || fileName, artist: '我的 MIDI 导入',
-      key: '原曲调性', bpm: Math.round(60000000 / initialTempo), level: '自选曲',
-      source: 'midi', steps,
-    })
-    navigate('/practice')
-  }
+  const chordsPossible = picked?.kind === 'audio' && chordAudioPattern.test(picked.file.name)
+  const outputs: { id: Output; name: string; summary: string; icon: typeof Piano; ready: boolean; note: string }[] = [
+    { id: 'piano', name: '钢琴扒谱', summary: variantInfo.piano.summary, icon: Piano, ready: !leadsheet.offline && leadsheet.variantReady('piano'), note: `推荐 · ${variantInfo.piano.time}` },
+    { id: 'simple', name: '简易版', summary: variantInfo.simple.summary, icon: Sparkles, ready: !leadsheet.offline && leadsheet.variantReady('simple'), note: variantInfo.simple.time },
+    { id: 'chords', name: '只要和弦', summary: '用 ChordFlask 识别和弦、BPM 和拍点，校对后作为和弦练习。', icon: AudioLines, ready: chordsPossible, note: chordsPossible ? '可逐个校对和弦' : '只支持 MP3、MP4、WebM' },
+  ]
 
   return (
     <div className="import-page page-enter">
-      <header className="page-heading"><p className="eyebrow">创建自己的练习</p><h1>把喜欢的音乐，带到指尖。</h1><p>MIDI 直接在浏览器中解析，文件不会上传。</p></header>
-      <div className="import-layout">
-        <section className="import-main">
-          <div className="import-tabs"><button className={tab === 'midi' ? 'active' : ''} onClick={() => setTab('midi')}><FileMusic size={18} />MIDI 文件</button><button className={tab === 'audio' ? 'active' : ''} onClick={() => setTab('audio')}><AudioLines size={18} />音频 AI 分析</button></div>
-          {tab === 'midi' ? (
-            <>
-              <div
-                className={`drop-zone ${dragging ? 'dragging' : ''} ${parsed ? 'has-file' : ''}`}
-                onDragOver={(event) => { event.preventDefault(); setDragging(true) }}
-                onDragLeave={() => setDragging(false)}
-                onDrop={(event) => { event.preventDefault(); setDragging(false); void readFile(event.dataTransfer.files[0]) }}
-              >
-                <input ref={inputRef} type="file" accept=".mid,.midi,audio/midi" onChange={(event) => void readFile(event.target.files?.[0])} hidden />
-                {parsed ? <><span className="drop-icon success"><Check size={27} /></span><h2>{fileName}</h2><p>{parsed.tracks.filter((track) => track.notes.length).length} 条含音符轨道 · {parsed.ticksPerBeat} ticks / beat</p><button className="text-button" onClick={() => inputRef.current?.click()}>换一份文件</button></> : <><span className="drop-icon"><FolderInput size={29} /></span><h2>把 MIDI 放在这里</h2><p>支持标准格式 0 与格式 1</p><button className="secondary-button" onClick={() => inputRef.current?.click()}>选择本机文件</button></>}
-              </div>
-              {error && <p className="form-error" role="alert">{error}</p>}
-              {parsed && (
-                <div className="import-settings">
-                  <label>练习名称<input value={title} onChange={(event) => setTitle(event.target.value)} /></label>
-                  <label>选择音轨<select value={trackIndex} onChange={(event) => setTrackIndex(Number(event.target.value))}>{parsed.tracks.map((track) => <option key={track.index} value={track.index} disabled={!track.notes.length}>{track.name || `轨道 ${track.index + 1}`} · {track.notes.length} 个音符</option>)}</select></label>
-                  <div className="import-summary"><Info size={17} /><p>同一时刻起奏的音会组成一组。练习时可切换单音简化或完整和弦，C16 会自动处理超出十六垫的八度。</p></div>
-                  <button className="primary-button create-practice" onClick={createPractice}>生成练习<ArrowRight size={17} /></button>
-                </div>
-              )}
-            </>
-          ) : (
-            <div className="audio-integration">
-              <span className="audio-illustration"><AudioLines size={42} /></span>
-              <p className="eyebrow">ChordFlask · 本地分析</p>
-              <h2>从音频提取和弦，再生成练习。</h2>
-              <p>ChordFlask 读取本机授权目录中的 MP3、MP4 或 WebM，通过本地任务队列生成结果。MotifLab 需要配套的本地桥接服务来传递文件与读取分析版本。</p>
-              <ol><li><span>01</span>把音频放入 ChordFlask 已授权的目录</li><li><span>02</span>启动本地服务并完成和弦分析</li><li><span>03</span>由桥接服务把校对结果送回曲库</li></ol>
-              <div className="integration-status"><span className="status-dot" /><div><strong>桥接接口已预留</strong><small>当前版本请先导入 MIDI。音频分析尚未连接，不会上传或假装识别文件。</small></div></div>
-            </div>
-          )}
-        </section>
-        <aside className="import-aside"><Music2 size={24} /><h2>一份文件，多种练法。</h2><ul><li>选出旋律或伴奏轨</li><li>把同时起奏的音组成和弦</li><li>保留原始音高与 MIDI 速度</li><li>在电钢琴和 C16 间随时切换</li></ul><p>自动转换提供练习起点。复杂节奏与和弦仍建议对照原谱调整。</p></aside>
+      <header className="page-title-row">
+        <div><h1>导入</h1><p className="page-subtitle">放入一首歌或一份 MIDI，选择想要的练习方式。所有处理都在这台电脑上完成。</p></div>
+      </header>
+
+      <div
+        className={`drop-zone ${dragging ? 'dragging' : ''} ${picked ? 'has-file' : ''}`}
+        onDragOver={(event) => { event.preventDefault(); setDragging(true) }}
+        onDragLeave={() => setDragging(false)}
+        onDrop={(event) => { event.preventDefault(); setDragging(false); void readFile(event.dataTransfer.files[0]) }}
+      >
+        <input ref={inputRef} type="file" accept=".mid,.midi,audio/midi,.mp3,.m4a,.flac,.wav,.ogg,.mp4,.webm,audio/*" onChange={(event) => { void readFile(event.target.files?.[0]); event.target.value = '' }} hidden />
+        {picked ? <>
+          <span className="drop-icon success"><Check size={27} /></span>
+          <h2>{picked.file.name}</h2>
+          <p>{picked.kind === 'midi'
+            ? `MIDI · ${picked.parsed.tracks.filter((track) => track.notes.length).length} 条含音符的轨道`
+            : `歌曲音频 · ${(picked.file.size / 1048576).toFixed(1)} MB`}</p>
+          <button className="text-button" onClick={() => inputRef.current?.click()}>换一份文件</button>
+        </> : <>
+          <span className="drop-icon"><FolderInput size={29} /></span>
+          <h2>把歌曲或 MIDI 放在这里</h2>
+          <p>歌曲：MP3、M4A、FLAC、WAV、OGG、MP4、WebM（最大 150 MB）· MIDI：.mid / .midi</p>
+          <button className="secondary-button" onClick={() => inputRef.current?.click()}>选择本机文件</button>
+        </>}
       </div>
+      {error && <p className="form-error" role="alert">{error}</p>}
+
+      {picked?.kind === 'audio' && (
+        <section className="import-step">
+          <h2 className="step-title">想得到什么？</h2>
+          <div className="output-cards" role="radiogroup" aria-label="产出方式">
+            {outputs.map(({ id, name, summary, icon: Icon, ready, note }) => (
+              <button key={id} role="radio" aria-checked={output === id} className={`output-card ${output === id ? 'active' : ''} ${ready ? '' : 'unavailable'}`} onClick={() => setOutput(id)}>
+                <span className="output-icon"><Icon size={20} /></span>
+                <strong>{name}</strong>
+                <small>{summary}</small>
+                <em>{ready ? note : id === 'chords' ? note : leadsheet.offline ? '本地服务未连接' : '生成环境未安装'}</em>
+              </button>
+            ))}
+          </div>
+          {output === 'chords'
+            ? chordsPossible
+              ? <AudioImport key={picked.file.name} file={picked.file} onSave={save} />
+              : <p className="analysis-note">和弦分析只支持 MP3、MP4、WebM。可以选钢琴扒谱或简易版，它们也会识别和弦。</p>
+            : <LeadsheetGenerate key={picked.file.name} file={picked.file} variant={output} ready={outputs.find((item) => item.id === output)!.ready}
+                offline={leadsheet.offline} onRetry={() => void leadsheet.refresh()} />}
+        </section>
+      )}
+
+      {picked?.kind === 'midi' && <MidiImport key={picked.file.name} file={picked.file} parsed={picked.parsed} onSave={save} />}
+
+      <GeneratedLeadsheets bridge={leadsheet.bridge} onSave={save} onChanged={() => void leadsheet.refresh()} />
     </div>
   )
 }
