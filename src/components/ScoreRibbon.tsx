@@ -6,7 +6,7 @@ import {
   type KeySignature, type Staff,
 } from '../lib/notation'
 import {
-  breakLines, easeInOutCubic, layoutRibbon, lineOf, lineStretch, pageStart, smoothDamp, smoothXAtBeat, unitFor, xAtBeat,
+  breakLines, easeInOutCubic, layoutRibbon, lineOf, lineRowHeight, lineStretch, pageStart, smoothDamp, smoothXAtBeat, unitFor, xAtBeat,
   type AdvanceMode, type RibbonLayout,
 } from '../lib/ribbonLayout'
 import { useMediaQuery } from '../hooks/useMediaQuery'
@@ -259,7 +259,6 @@ export function ScoreRibbon({
   const viewportRef = useRef<HTMLDivElement>(null)
   const trackRef = useRef<HTMLDivElement>(null)
   const cursorRef = useRef<HTMLDivElement>(null)
-  const linesRef = useRef<HTMLDivElement>(null)
   const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)')
   const [view, setView] = useState(0)
   useLayoutEffect(() => {
@@ -347,11 +346,8 @@ export function ScoreRibbon({
   const rows = useMemo(() => (twoLines ? breakLines(layout, Math.max(1, view)) : []), [twoLines, layout, view])
   const row = twoLines ? lineOf(rows, Math.max(0, currentIndex)) : 0
   const lineScale = rows[row] ? lineStretch(rows[row], view) : 1
-  const [rowHeight, setRowHeight] = useState(150)
-  useLayoutEffect(() => {
-    const line = linesRef.current?.querySelector<HTMLElement>('.score-line')
-    if (line && Math.abs(line.offsetHeight - rowHeight) > 0.5) setRowHeight(line.offsetHeight)
-  }, [twoLines, rows, row, g, rowHeight])
+  // a fixed row height: each line is as tall as its staff and labels, never more
+  const rowHeight = lineRowHeight(g.height)
 
   // a stable click handler keeps unchanged steps from re-rendering while playback moves
   const selectRef = useRef(onSelect)
@@ -494,7 +490,8 @@ export function ScoreRibbon({
       </div>
       <div className="score-steps" ref={viewportRef} onWheel={onWheel} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={endDrag} onPointerLeave={() => { if (drag.current && !drag.current.moved) drag.current = null }}>
         {mode === 'lines' ? (
-          <div className="score-lines" ref={linesRef} style={{ height: rowHeight * 2 }}>
+          // keyed so React never reuses the page/scroll track's element (and the transform the motion loop wrote on it)
+          <div key="lines" className="score-lines" style={{ height: rowHeight * 2, '--row-height': `${rowHeight}px` } as CSSProperties}>
             {[-1, 0, 1, 2].map((slot) => {
               const line = rows[row + slot]
               if (!line) return null
@@ -510,7 +507,7 @@ export function ScoreRibbon({
           </div>
         ) : (
           <>
-            <div className="score-track" ref={trackRef}>
+            <div key="track" className="score-track" ref={trackRef}>
               {steps.map((_, index) => renderStep(index))}
               <div className="score-cursor" ref={cursorRef} aria-hidden="true" />
             </div>
