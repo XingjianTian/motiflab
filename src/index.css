@@ -282,12 +282,29 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .score-ribbon { position: relative; display: flex; overflow: hidden; border-top: 1px solid var(--line); background: var(--surface); }
 .score-key { flex: 0 0 auto; display: flex; flex-direction: column; align-items: stretch; padding: 15px 0 8px; border-right: 1px solid var(--line); background: var(--surface); color: var(--muted); font-size: var(--fs-xs); }
 .score-key > span { padding: 7px 8px 0; white-space: nowrap; }
-.score-steps { display: flex; flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: thin; }
-.score-step { position: relative; flex: 1 0 80px; min-width: 72px; padding: 15px 0 8px; border: 0; border-right: 1px solid var(--line-soft); background: transparent; text-align: center; }
+.score-steps { position: relative; flex: 1; min-width: 0; overflow: hidden; touch-action: pan-y; }
+.score-track { position: relative; display: flex; width: max-content; will-change: transform; }
+.score-step { position: relative; flex: 0 0 auto; min-width: 0; padding: 15px 0 8px; border: 0; background: transparent; text-align: center; }
+.score-step.bar-start { box-shadow: inset 1px 0 0 var(--line); }
+/* page-turn cursor and the fixed smooth-scroll playhead */
+.score-cursor { position: absolute; top: 0; bottom: 0; left: 0; z-index: 2; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--accent); opacity: 0; pointer-events: none; transition: opacity .2s ease; }
+.score-playhead { position: absolute; top: 0; bottom: 0; z-index: 2; width: 2px; margin-left: -1px; background: var(--accent); opacity: .5; pointer-events: none; }
+.score-playhead::before { content: ''; position: absolute; top: 0; left: -4px; border: 5px solid transparent; border-top-color: var(--accent); }
+/* two lines: the current line on top, the next below; lines slide up as you read */
+.score-lines { position: relative; overflow: hidden; }
+.score-line { position: absolute; top: 0; left: 0; display: flex; transition: transform .5s cubic-bezier(.4, 0, .2, 1), opacity .5s ease; }
+.score-line.is-next { box-shadow: inset 0 1px 0 var(--line-soft); opacity: .78; }
+.score-line.is-off { opacity: 0; }
+.advance-lines .score-key { padding: 0; }
+.score-key-row { display: flex; flex-direction: column; padding-top: 15px; }
+.score-key-row + .score-key-row { box-shadow: inset 0 1px 0 var(--line-soft); }
 .score-step:hover { background: var(--well); }
 .score-step.current { background: var(--accent-soft); }
 .score-step.current::before { content: ''; position: absolute; inset: 0 0 auto; height: 3px; background: var(--accent); }
-.bar-number { position: absolute; top: 4px; left: 6px; color: var(--faint); font-size: var(--fs-xs); }
+.bar-number { position: absolute; top: 3px; left: 5px; color: var(--muted); font-size: var(--fs-xs); font-weight: 620; font-variant-numeric: tabular-nums; }
+/* timed scores: the bar number sits just above the staff at the bar line, below the chord marks */
+.bar-number.at-bar { top: 17px; left: 4px; line-height: 1; }
+.score-step.narrow small { padding: 0 1px; font-size: 10px; letter-spacing: -.02em; }
 .step-staff, .staff-header { display: block; overflow: visible; }
 .staff-lines line { stroke: var(--staff); stroke-width: 1; shape-rendering: crispEdges; }
 .barline { stroke: var(--staff-strong); stroke-width: 1; shape-rendering: crispEdges; }
@@ -313,6 +330,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .score-step.current strong { color: var(--accent-dark); }
 .score-ribbon.compact .score-step, .score-ribbon.compact .score-key { padding-top: 13px; padding-bottom: 6px; }
 .score-ribbon.compact .score-step strong { font-size: var(--fs-md); }
+.advance-lines .score-step { padding-top: 15px; }
 .today-plan { margin-top: 40px; }
 .plan-heading { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 12px; }
 .plan-heading h2 { font-size: 17px; font-weight: 580; }
@@ -821,7 +839,6 @@ kbd { padding: 2px 5px; border: 1px solid var(--line); border-radius: 3px; font:
 .loop-chip .chip-toggle { height: 18px; padding: 0 6px; font-size: var(--fs-xs); background: var(--surface); }
 .score-step.looped { background: var(--accent-tint); }
 .score-step.looped.current { background: var(--accent-soft); }
-.free-score .score-step { flex: 0 0 104px; }
 .score-step.looped::after { content: ''; position: absolute; inset: auto 0 0; height: 3px; background: var(--accent-line); }
 .score-step.loop-anchor { box-shadow: inset 3px 0 0 var(--accent); }
 .score-ribbon.is-dragging .score-step { cursor: col-resize; user-select: none; }

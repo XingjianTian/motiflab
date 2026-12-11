@@ -3,6 +3,8 @@
  * so older or partial stored values always load.
  */
 
+import { ADVANCE_CHOICES, type AdvanceChoice } from './ribbonLayout'
+
 export type ThemeChoice = 'system' | 'light' | 'dark'
 /** 49/61/76/88 keys, or fit the keyboard to each song's range */
 export type KeyboardSize = 49 | 61 | 76 | 88 | 'fit'
@@ -25,6 +27,8 @@ export type Settings = {
   /** default rhythm for songs opened the first time */
   defaultRhythm: 'wait' | 'rhythm' | 'step'
   countInBars: 0 | 1 | 2
+  /** how the practice score ribbon follows the music (谱面推进) */
+  scoreAdvance: AdvanceChoice
   metronome: boolean
   metronomeVolume: number
   computerKeyboard: boolean
@@ -42,6 +46,7 @@ export const defaultSettings: Settings = {
   startPage: '/',
   defaultRhythm: 'wait',
   countInBars: 1,
+  scoreAdvance: 'auto',
   metronome: true,
   metronomeVolume: 0.6,
   computerKeyboard: false,
@@ -76,6 +81,7 @@ export function parseSettings(text: string | null): Settings {
     startPage: pick(raw.startPage, ['/', '/practice', '/library'] as const, defaultSettings.startPage),
     defaultRhythm: pick(raw.defaultRhythm, ['wait', 'rhythm', 'step'] as const, defaultSettings.defaultRhythm),
     countInBars: pick(raw.countInBars, [0, 1, 2] as const, defaultSettings.countInBars),
+    scoreAdvance: pick(raw.scoreAdvance, ADVANCE_CHOICES, defaultSettings.scoreAdvance),
     metronome: typeof raw.metronome === 'boolean' ? raw.metronome : defaultSettings.metronome,
     metronomeVolume: clampNumber(raw.metronomeVolume, 0, 1, defaultSettings.metronomeVolume),
     computerKeyboard: raw.computerKeyboard === true,

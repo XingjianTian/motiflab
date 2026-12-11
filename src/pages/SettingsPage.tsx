@@ -10,6 +10,7 @@ import { useSettings } from '../hooks/useSettings'
 import { useToast } from '../hooks/useToast'
 import { playClick } from '../lib/audio'
 import { exportLibraryFile, importLibraryFile, libraryAction, storageLabel } from '../lib/library'
+import { ADVANCE_CHOICES, ADVANCE_LABELS, ADVANCE_TITLES } from '../lib/ribbonLayout'
 
 const sections = [
   { id: 'general', label: '通用' },
@@ -57,6 +58,11 @@ function GeneralSection() {
         <div className="settings-field"><span className="select-label">新曲目默认节奏</span>
           <Segmented label="新曲目默认节奏" value={settings.defaultRhythm} onChange={(value) => updateSettings({ defaultRhythm: value })}
             options={[{ value: 'wait', label: '等我弹' }, { value: 'rhythm', label: '跟节拍' }, { value: 'step', label: '一步一步' }]} />
+        </div>
+        <div className="settings-field"><span className="select-label">谱面推进</span>
+          <Segmented label="谱面推进" value={settings.scoreAdvance} onChange={(value) => updateSettings({ scoreAdvance: value })}
+            options={ADVANCE_CHOICES.map((value) => ({ value, label: ADVANCE_LABELS[value], title: ADVANCE_TITLES[value] }))} />
+          <p className="settings-hint">自动：等我弹、一步一步时翻页，听示范、跟节拍时匀速滚动。两行模式会从键盘区借一些高度。</p>
         </div>
         <div className="settings-field"><span className="select-label">跟节拍前的预备拍</span>
           <Segmented label="预备拍" value={settings.countInBars} onChange={(value) => updateSettings({ countInBars: value })}
