@@ -223,6 +223,15 @@ export function lineOf(lines: RibbonLine[], step: number) {
   return found === -1 ? (step < 0 ? 0 : Math.max(0, lines.length - 1)) : found
 }
 
+/**
+ * Height of one two-line row: top padding and chord marks (15), the grand
+ * staff, the jianpu digit (23), the note names (18) and bottom padding (8).
+ * Fixed, so a row never grows with the space around it or with its content.
+ */
+export function lineRowHeight(staffHeight: number) {
+  return Math.ceil(15 + staffHeight + 23 + 18 + 8)
+}
+
 /** How much a line is stretched to fill the width; the last, short line is not blown up. */
 export function lineStretch(line: RibbonLine, width: number, maxStretch = 1.5) {
   if (line.width <= 0) return 1

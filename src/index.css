@@ -292,7 +292,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .score-playhead::before { content: ''; position: absolute; top: 0; left: -4px; border: 5px solid transparent; border-top-color: var(--accent); }
 /* two lines: the current line on top, the next below; lines slide up as you read */
 .score-lines { position: relative; overflow: hidden; }
-.score-line { position: absolute; top: 0; left: 0; display: flex; transition: transform .5s cubic-bezier(.4, 0, .2, 1), opacity .5s ease; }
+.score-line { position: absolute; top: 0; left: 0; display: flex; height: var(--row-height); overflow: hidden; transition: transform .5s cubic-bezier(.4, 0, .2, 1), opacity .5s ease; }
 .score-line.is-next { box-shadow: inset 0 1px 0 var(--line-soft); opacity: .78; }
 .score-line.is-off { opacity: 0; }
 .advance-lines .score-key { padding: 0; }
@@ -330,7 +330,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .score-step.current strong { color: var(--accent-dark); }
 .score-ribbon.compact .score-step, .score-ribbon.compact .score-key { padding-top: 13px; padding-bottom: 6px; }
 .score-ribbon.compact .score-step strong { font-size: var(--fs-md); }
-.advance-lines .score-step { padding-top: 15px; }
+.advance-lines .score-step { height: var(--row-height); padding-top: 15px; overflow: hidden; }
+.advance-lines .score-step strong, .advance-lines .score-step small { overflow: hidden; white-space: nowrap; }
 .today-plan { margin-top: 40px; }
 .plan-heading { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 12px; }
 .plan-heading h2 { font-size: 17px; font-weight: 580; }

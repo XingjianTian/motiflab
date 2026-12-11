@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  breakLines, layoutRibbon, lineOf, lineStretch, pageStart, resolveAdvance, smoothDamp, smoothXAtBeat, unitFor, xAtBeat,
+  breakLines, layoutRibbon, lineOf, lineRowHeight, lineStretch, pageStart, resolveAdvance, smoothDamp, smoothXAtBeat, unitFor, xAtBeat,
 } from './ribbonLayout'
 
 const options = { unit: 80, min: 44, max: 200 }
@@ -145,6 +145,37 @@ describe('two lines', () => {
   it('stretches lines to fill the width, within limits', () => {
     expect(lineStretch({ start: 0, end: 12, x: 0, width: 960 }, 1000)).toBeCloseTo(1000 / 960)
     expect(lineStretch({ start: 24, end: 28, x: 0, width: 320 }, 1000)).toBe(1.5)
+  })
+})
+
+describe('two lines regressions', () => {
+  // a dense, uneven piece: runs of sixteenths, long notes and a bar wider than narrow windows
+  const piece = timed(...Array.from({ length: 64 }, (_, bar) => (bar % 5 === 2
+    ? Array.from({ length: 16 }, (_, i) => bar * 4 + i / 4)
+    : bar % 7 === 3 ? [bar * 4] : [bar * 4, bar * 4 + 1, bar * 4 + 1.5, bar * 4 + 2, bar * 4 + 3])).flat())
+  const layout = layoutRibbon(piece, 4, options)
+  it('covers every step exactly once at any width, so the line window is never empty', () => {
+    for (const width of [280, 390, 814, 944, 1084, 1124, 1236, 1600, 2400]) {
+      const lines = breakLines(layout, width)
+      expect(lines[0].start).toBe(0)
+      expect(lines[lines.length - 1].end).toBe(piece.length)
+      lines.slice(1).forEach((line, index) => expect(line.start).toBe(lines[index].end))
+      lines.forEach((line) => expect(line.end).toBeGreaterThan(line.start))
+      for (let step = 0; step < piece.length; step += 1) {
+        const line = lines[lineOf(lines, step)]
+        expect(step >= line.start && step < line.end).toBe(true)
+      }
+    }
+  })
+  it('keeps the current line on screen after a seek past the end or before the start', () => {
+    const lines = breakLines(layout, 1124)
+    expect(lineOf(lines, piece.length + 40)).toBe(lines.length - 1)
+    expect(lineOf(lines, -1)).toBe(0)
+  })
+  it('gives rows a fixed, compact height that does not grow with the window', () => {
+    // the two-line staff uses 5px spacing: 85px tall
+    expect(lineRowHeight(85)).toBe(149)
+    expect(lineRowHeight(85)).toBeLessThan(160)
   })
 })
 
