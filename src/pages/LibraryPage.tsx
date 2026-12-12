@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, type DragEvent } from 'react'
 import { createPortal } from 'react-dom'
 import {
   ArrowDown, ArrowUp, Clock3, Copy, GripVertical, Headphones, Import, ListMusic, MoreHorizontal, Music2,
-  Pencil, Play, Plus, Search, Square, Star, Trash2, X,
+  Pencil, Play, Plus, RotateCw, Search, Square, Star, Trash2, X,
 } from 'lucide-react'
 import { StorageChip } from '../components/StorageChip'
 import { Segmented } from '../components/ui/Segmented'
@@ -29,7 +29,7 @@ const SOURCE_ORDER: SourceKind[] = ['builtin', 'midi', 'audio', 'piano', 'simple
 
 export function LibraryPage() {
   const {
-    songs, libraryStorage, libraryError, favorites, toggleFavorite, playlists, setPlaylists, sessions, progress,
+    songs, libraryStorage, libraryError, libraryFailed, reloadLibrary, favorites, toggleFavorite, playlists, setPlaylists, sessions, progress,
     isBuiltIn, saveSong, deleteSongs, findSong,
   } = useStudio()
   const { settings } = useSettings()
@@ -40,7 +40,7 @@ export function LibraryPage() {
   const list: ListKey = params.get('list') ?? 'all'
   const drawerId = params.get('song')
   const [query, setQuery] = useState('')
-  const [source, setSource] = useState<SourceKind | 'all'>('all')
+  const [sourceChoice, setSource] = useState<SourceKind | 'all'>('all')
   const [tag, setTag] = useState<string | null>(null)
   const [sort, setSort] = useState<SortKey | 'order'>('order')
   const [menuFor, setMenuFor] = useState<string | null>(null)
@@ -67,18 +67,22 @@ export function LibraryPage() {
     return songs
   }, [playlist, list, songs, favorites, recentIds, findSong])
 
-  const effectiveSort: SortKey | 'order' = sort === 'order' && !playlist && list !== 'recent' ? 'order' : sort
-  const filtered = useMemo(() => {
-    const matching = base.filter((song) => matchesQuery(song, query) && (source === 'all' || kindOf(song) === source) && (!tag || song.tags?.includes(tag)))
-    return effectiveSort === 'order' ? matching : sortSongs(matching, effectiveSort, sessions)
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [base, query, source, tag, effectiveSort, sessions, builtIn])
   const counts = useMemo(() => {
     const result: Record<string, number> = { all: base.length }
     base.forEach((song) => { const kind = kindOf(song); result[kind] = (result[kind] ?? 0) + 1 })
     return result
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [base, builtIn])
+  // a source filter whose songs are gone (e.g. deleted) would otherwise hide every row with no tab left to click
+  const source: SourceKind | 'all' = sourceChoice !== 'all' && !counts[sourceChoice] ? 'all' : sourceChoice
+  const effectiveSort: SortKey | 'order' = sort === 'order' && !playlist && list !== 'recent' ? 'order' : sort
+  const filtered = useMemo(() => {
+    const matching = base.filter((song) => matchesQuery(song, query) && (source === 'all' || kindOf(song) === source) && (!tag || song.tags?.includes(tag)))
+    return effectiveSort === 'order' ? matching : sortSongs(matching, effectiveSort, sessions)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [base, query, source, tag, effectiveSort, sessions, builtIn])
+  const filtersActive = Boolean(query.trim()) || source !== 'all' || Boolean(tag)
+  const clearFilters = () => { setQuery(''); setSource('all'); setTag(null) }
   const reorderable = Boolean(playlist) && effectiveSort === 'order' && !query && source === 'all' && !tag
   // versions of one song share a row (not inside playlists, where each entry is its own item)
   const grouping = settings.groupVersions && !playlist
@@ -217,11 +221,18 @@ export function LibraryPage() {
           <h1>曲库</h1>
           <div className="page-subtitle">
             <StorageChip />
-            {libraryError && <span className="form-error" role="alert">{libraryError}</span>}
+            {libraryError && !libraryFailed && <span className="form-error" role="alert">{libraryError}</span>}
           </div>
         </div>
         <button className="primary-button" onClick={() => navigate('/import')}><Import size={17} />导入曲子</button>
       </header>
+
+      {libraryFailed && (
+        <div className="library-alert" role="alert">
+          <span><strong>导入的曲目暂时没显示</strong>{libraryError}</span>
+          <button className="secondary-button" onClick={reloadLibrary}><RotateCw size={14} />重新读取曲库</button>
+        </div>
+      )}
 
       <div className="library-layout">
         <nav className="collection-nav" aria-label="曲目分组">
@@ -273,6 +284,12 @@ export function LibraryPage() {
               <div className="tag-chips" aria-label="按标签筛选">
                 {tags.map((item) => <button key={item} className={`tag-chip ${tag === item ? 'active' : ''}`} aria-pressed={tag === item} onClick={() => setTag(tag === item ? null : item)}>#{item}</button>)}
               </div>
+            )}
+            {filtersActive && (
+              <span className="active-filters" aria-live="polite">
+                显示 {filtered.length} / {base.length} 首
+                <button className="text-button" onClick={clearFilters}><X size={13} />清除筛选</button>
+              </span>
             )}
           </div>
 
@@ -392,6 +409,8 @@ export function LibraryPage() {
                 : list === 'favorites' && !base.length ? <><h2>还没有收藏</h2><p>点曲目前面的星标收藏。</p></>
                   : list === 'recent' && !base.length ? <><h2>还没有练习记录</h2><p>完成或暂停一次跟弹后会出现在这里。</p></>
                     : <><h2>没有找到这首曲子</h2><p>换一个关键词或筛选，或导入新的曲子。</p></>}
+              {filtersActive && <button className="secondary-button" onClick={clearFilters}><X size={14} />清除筛选</button>}
+              {list !== 'all' && <button className="text-button" onClick={() => setParam('list', null)}>查看全部曲目</button>}
             </div>
           )}
         </section>

@@ -5,7 +5,7 @@ import { useMidi } from '../hooks/useMidi'
 import { useSettings } from '../hooks/useSettings'
 import { applyVelocityCurve, KEYBOARD_PIANO } from '../lib/settings'
 import {
-  deleteArrangementRemote, deleteLibrarySong, fetchLibrary, migrateLocalSongs, saveArrangementRemote, saveCollections, saveLibrarySong, saveSession, upsertSong,
+  deleteArrangementRemote, deleteLibrarySong, fetchLibraryWithRetry, LibraryUnavailableError, migrateLocalSongs, saveArrangementRemote, saveCollections, saveLibrarySong, saveSession, upsertSong,
 } from '../lib/library'
 import type { Arrangement } from '../lib/arrange'
 import { forgetSong, toggleFavorite as toggleFavoriteIn } from '../lib/playlists'
@@ -38,6 +38,10 @@ type StudioContextValue = {
   /** Folder holding the shared library file, or null while songs live in this browser only */
   libraryStorage: string | null
   libraryError: string
+  /** True while the library service answered with an error (songs are not shown, but not lost) */
+  libraryFailed: boolean
+  /** Try reading the library again */
+  reloadLibrary: () => void
   playlists: Playlist[]
   setPlaylists: (change: (current: Playlist[]) => Playlist[]) => void
   favorites: string[]
@@ -201,14 +205,21 @@ export function StudioProvider({ children }: { children: ReactNode }) {
   }, [volume])
   // Songs live in the local library folder when the dev server provides one;
   // otherwise (static deploy) they fall back to this browser's localStorage.
+  // A library service that answers with an error is NOT "no service": the songs
+  // still exist, so show the error with a retry instead of an emptied library.
+  const [libraryFailed, setLibraryFailed] = useState(false)
+  const [libraryAttempt, setLibraryAttempt] = useState(0)
+  const reloadLibrary = useCallback(() => { setLibraryError(''); setLibraryAttempt((value) => value + 1) }, [])
   useEffect(() => {
     let active = true
-    fetchLibrary()
+    fetchLibraryWithRetry()
       .then(async (snapshot) => {
         const songs = await migrateLocalSongs(snapshot, readSetting<Song[]>('motiflab-songs', []))
         if (!active) return
         libraryStorageRef.current = snapshot.storage
         setLibraryStorage(snapshot.storage)
+        setLibraryFailed(false)
+        setLibraryError('')
         setCustomSongs(songs)
         setPlaylistState(snapshot.playlists)
         setFavorites(snapshot.favorites)
@@ -216,19 +227,27 @@ export function StudioProvider({ children }: { children: ReactNode }) {
         setArrangements(snapshot.arrangements)
         try { localStorage.removeItem('motiflab-songs') } catch { /* storage blocked */ }
       })
-      .catch(() => { /* no library service: keep browser storage */ })
+      .catch((error: unknown) => {
+        // no library service: keep browser storage
+        if (!active || error instanceof LibraryUnavailableError) return
+        setLibraryFailed(true)
+        setLibraryError(`${errorText(error, '曲库读取失败。')} 你的曲目没有丢失，曲库只是暂时没读出来。`)
+      })
       .finally(() => { if (active) setLibraryLoaded(true) })
     return () => { active = false }
-  }, [])
-  // browser-only mode keeps everything in localStorage
+  }, [libraryAttempt])
+  // browser-only mode keeps everything in localStorage. While the library
+  // service is failing, only songs made meanwhile are kept (they move into the
+  // library on the next successful load); the other keys are left alone.
   useEffect(() => {
     if (!libraryLoaded || libraryStorage !== null) return
     writeSetting('motiflab-songs', customSongs)
+    if (libraryFailed) return
     writeSetting('motiflab-playlists', playlists)
     writeSetting('motiflab-favorites', favorites)
     writeSetting('motiflab-sessions', sessions)
     writeSetting('motiflab-arrangements', arrangements)
-  }, [customSongs, playlists, favorites, sessions, arrangements, libraryStorage, libraryLoaded])
+  }, [customSongs, playlists, favorites, sessions, arrangements, libraryStorage, libraryLoaded, libraryFailed])
   useEffect(() => { writeProgress(progress) }, [progress])
 
   const saveSong = useCallback(async (song: Song) => {
@@ -360,12 +379,12 @@ export function StudioProvider({ children }: { children: ReactNode }) {
   const value = useMemo<StudioContextValue>(() => ({
     device, setDevice, volume, setVolume, sidebarCollapsed, setSidebarCollapsed,
     immersive, setImmersive, songs, findSong, isBuiltIn, libraryLoaded, saveSong, deleteSong, deleteSongs,
-    libraryStorage, libraryError, playlists, setPlaylists, favorites, toggleFavorite,
+    libraryStorage, libraryError, libraryFailed, reloadLibrary, playlists, setPlaylists, favorites, toggleFavorite,
     sessions, recordSession, progress, saveProgress, lastSong,
     activeNotes, hardwareNotes, playNote, midi, inputLog, heldVelocity, keyboardOctave, saveState,
     arrangements, saveArrangement, deleteArrangement,
   }), [arrangements, saveArrangement, deleteArrangement, device, volume, sidebarCollapsed, immersive, songs, findSong, isBuiltIn, libraryLoaded, saveSong, deleteSong, deleteSongs,
-    libraryStorage, libraryError, playlists, setPlaylists, favorites, toggleFavorite, sessions, recordSession,
+    libraryStorage, libraryError, libraryFailed, reloadLibrary, playlists, setPlaylists, favorites, toggleFavorite, sessions, recordSession,
     progress, saveProgress, lastSong, activeNotes, hardwareNotes, playNote, midi, inputLog, heldVelocity, keyboardOctave, saveState])
 
   return <StudioContext.Provider value={value}>{children}</StudioContext.Provider>

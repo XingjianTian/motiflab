@@ -164,6 +164,80 @@ async function readBody(request: IncomingMessage) {
   return JSON.parse(Buffer.concat(chunks).toString('utf8')) as unknown
 }
 
+/*
+ * Google Drive for desktop (and iCloud) may evict the library file to a
+ * "dataless" placeholder. Reading one makes the File Provider download it,
+ * unless the reading process runs with macOS's "do not materialize dataless
+ * files" I/O policy, which is inherited from whatever launched the dev server
+ * (and by every child it spawns). Then the read fails with EDEADLK, which Node
+ * reports as "Unknown system error -11", GET /api/library answered 500 and the
+ * app showed only the built-in lessons.
+ *
+ * So: retry transient errors, then read through a helper process that turns
+ * materialization back on for itself (setiopolicy_np) before reading.
+ */
+const TRANSIENT_READ_CODES = new Set(['EDEADLK', 'EAGAIN', 'EBUSY', 'ETIMEDOUT', 'EINTR', 'ECANCELED', 'EIO'])
+export function isTransientReadError(error: unknown) {
+  if (!error || typeof error !== 'object') return false
+  const { code, errno } = error as { code?: unknown; errno?: unknown }
+  return (typeof code === 'string' && (TRANSIENT_READ_CODES.has(code) || /^Unknown system error -(11|35)$/.test(code)))
+    || errno === -11 || errno === -35
+}
+
+// JXA: IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES (3), IOPOL_SCOPE_PROCESS (0), IOPOL_MATERIALIZE_DATALESS_FILES_ON (2)
+const MATERIALIZE_SCRIPT = `ObjC.import('Foundation')
+ObjC.bindFunction('setiopolicy_np', ['int', ['int', 'int', 'int']])
+function run(argv) {
+  $.setiopolicy_np(3, 0, 2)
+  const data = $.NSData.dataWithContentsOfFile(argv[0])
+  if (data.isNil()) throw new Error('cannot read ' + argv[0])
+  $.NSFileHandle.fileHandleWithStandardOutput.writeData(data)
+}`
+/** EDEADLK: the process may not download dataless files (see above). */
+export function isMaterializationDenied(error: unknown) {
+  const { code, errno } = (error ?? {}) as { code?: unknown; errno?: unknown }
+  return code === 'EDEADLK' || code === 'Unknown system error -11' || errno === -11
+}
+
+const helperRead = (path: string) => new Promise<Buffer>((resolvePromise, reject) => {
+  const [command, args] = process.platform === 'darwin'
+    ? ['/usr/bin/osascript', ['-l', 'JavaScript', '-e', MATERIALIZE_SCRIPT, path]]
+    : ['/bin/cat', [path]]
+  execFile(command, args, { encoding: 'buffer', maxBuffer: 256 * 1024 * 1024, timeout: 60_000 }, (error, stdout) => (error ? reject(error) : resolvePromise(stdout)))
+})
+const pause = (ms: number) => new Promise((resolvePromise) => setTimeout(resolvePromise, ms))
+
+type CloudReadOptions = { read?: (file: string) => Promise<Buffer>; fallback?: (file: string) => Promise<Buffer>; delays?: number[] }
+
+/** Read a file that may be a cloud placeholder: retry transient errors, then read through helperRead. */
+export async function readCloudFile(
+  path: string,
+  { read = (file: string) => readFile(file), fallback = helperRead, delays = [250, 750, 1500] }: CloudReadOptions = {},
+): Promise<Buffer> {
+  let lastError: unknown
+  for (let attempt = 0; attempt <= delays.length; attempt += 1) {
+    try {
+      return await read(path)
+    } catch (error) {
+      if (!isTransientReadError(error)) throw error
+      lastError = error
+      // materialization is off for this process: retrying cannot help, the helper can
+      if (isMaterializationDenied(error)) break
+      if (attempt < delays.length) await pause(delays[attempt])
+    }
+  }
+  try {
+    return await fallback(path)
+  } catch {
+    const detail = lastError instanceof Error ? lastError.message : String(lastError)
+    throw new Error(`曲库文件暂时读不出来（云盘可能还在下载）：${detail}`)
+  }
+}
+
+export async function readCloudText(path: string, options?: CloudReadOptions) {
+  return (await readCloudFile(path, options)).toString('utf8')
+}
+
 export function createLibraryMiddleware() {
   const directory = resolve(process.env.MOTIFLAB_LIBRARY_DIR
     ?? findDriveFolder(process.env.MOTIFLAB_LIBRARY_FOLDER ?? 'MusicScore')
@@ -174,13 +248,13 @@ export function createLibraryMiddleware() {
     const folder = join(directory, '.backups')
     await mkdir(folder, { recursive: true })
     const target = join(folder, `motiflab-library-${new Date().toISOString().replace(/[:.]/g, '-')}.json`)
-    await copyFile(libraryPath, target)
+    await writeFile(target, await readCloudFile(libraryPath))
     return target
   }
   const leadsheetOutput = join(resolve(process.env.MOTIFLAB_LEADSHEET_DIR ?? '../leadsheet-local'), 'output')
   let queue: Promise<unknown> = Promise.resolve()
 
-  const load = async (): Promise<LibraryDocument> => parseLibraryDocument(existsSync(libraryPath) ? await readFile(libraryPath, 'utf8') : null)
+  const load = async (): Promise<LibraryDocument> => parseLibraryDocument(existsSync(libraryPath) ? await readCloudText(libraryPath) : null)
   const save = async (document: LibraryDocument) => {
     await mkdir(directory, { recursive: true })
     const temporary = `${libraryPath}.${process.pid}.tmp`
@@ -369,7 +443,7 @@ export function createLibraryMiddleware() {
         }
         response.statusCode = 200
         response.setHeader('Content-Type', contentTypes[extname(name)])
-        response.end(await readFile(path))
+        response.end(await readCloudFile(path))
         return
       }
       sendJson(response, 405, { error: '不支持的请求。' })

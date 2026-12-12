@@ -6,7 +6,7 @@ import { exportLibraryFile, importLibraryFile, libraryAction, storageLabel } fro
 
 /** Where the library lives, whether the last write worked, and the folder tools (L11). */
 export function StorageChip() {
-  const { libraryStorage, saveState, songs, playlists, favorites, sessions, isBuiltIn } = useStudio()
+  const { libraryStorage, libraryFailed, libraryError, reloadLibrary, saveState, songs, playlists, favorites, sessions, isBuiltIn } = useStudio()
   const { notify } = useToast()
   const [open, setOpen] = useState(false)
   const root = useRef<HTMLDivElement>(null)
@@ -17,7 +17,7 @@ export function StorageChip() {
     document.addEventListener('pointerdown', close)
     return () => document.removeEventListener('pointerdown', close)
   }, [open])
-  const state = saveState.pending ? 'saving' : saveState.error ? 'error' : 'saved'
+  const state = saveState.pending ? 'saving' : saveState.error || libraryFailed ? 'error' : 'saved'
   const run = async (action: () => Promise<unknown>, success: string) => {
     try { await action(); notify({ message: success, tone: 'info' }) } catch (error) { notify({ tone: 'error', message: '操作失败', detail: error instanceof Error ? error.message : undefined }) }
   }
@@ -25,15 +25,17 @@ export function StorageChip() {
     <div className="storage-root" ref={root}>
       <button className={`storage-chip ${state}`} onClick={() => setOpen(!open)} aria-expanded={open} title={libraryStorage ?? '没有连接本地曲库服务，曲目只保存在这个浏览器'}>
         {state === 'saving' ? <LoaderCircle size={13} className="spin" /> : state === 'error' ? <AlertTriangle size={13} /> : <FolderOpen size={13} />}
-        保存在 {storageLabel(libraryStorage)}
-        <em>{state === 'saving' ? '保存中…' : state === 'error' ? '保存失败' : saveState.lastSavedAt ? `已保存 ${new Date(saveState.lastSavedAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}` : ''}</em>
+        {libraryFailed ? '曲库没读出来' : <>保存在 {storageLabel(libraryStorage)}</>}
+        <em>{state === 'saving' ? '保存中…' : libraryFailed ? '点此重试' : state === 'error' ? '保存失败' : saveState.lastSavedAt ? `已保存 ${new Date(saveState.lastSavedAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}` : ''}</em>
       </button>
       {open && (
         <div className="storage-popover" role="dialog" aria-label="曲库位置">
-          <p className="storage-path">{libraryStorage ?? '没有连接本地曲库服务：曲目只保存在这个浏览器里。'}</p>
-          {state === 'error' && <p className="form-error">{saveState.error}</p>}
+          <p className="storage-path">{libraryFailed ? '曲库服务在，但这次没读出曲库文件。' : libraryStorage ?? '没有连接本地曲库服务：曲目只保存在这个浏览器里。'}</p>
+          {libraryFailed && <p className="form-error">{libraryError}</p>}
+          {saveState.error && <p className="form-error">{saveState.error}</p>}
           {state === 'saved' && saveState.lastSavedAt && <p className="settings-hint"><CheckCircle2 size={13} /> 最后保存于 {new Date(saveState.lastSavedAt).toLocaleString('zh-CN')}</p>}
           <div className="storage-actions">
+            {libraryFailed && <button className="primary-button" onClick={() => { setOpen(false); reloadLibrary() }}><RotateCw size={14} />重新读取曲库</button>}
             {saveState.retry && <button className="primary-button" onClick={saveState.retry}><RotateCw size={14} />重试保存</button>}
             <button className="secondary-button" disabled={libraryStorage === null} onClick={() => void run(() => libraryAction('reveal'), '已在 Finder 中打开')}><FolderOpen size={14} />在 Finder 中打开</button>
             <button className="secondary-button" disabled={libraryStorage === null} onClick={() => void run(() => libraryAction('backup'), '已备份到曲库的 .backups 文件夹')}><Archive size={14} />备份</button>

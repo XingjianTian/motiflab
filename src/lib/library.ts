@@ -32,10 +32,33 @@ export function normalizeSnapshot(raw: Partial<LibrarySnapshot> & { storage: str
   }
 }
 
-export async function fetchLibrary(): Promise<LibrarySnapshot> {
-  const response = await fetch(libraryUrl, { cache: 'no-store' })
-  if (!response.ok || !response.headers.get('content-type')?.includes('json')) throw new Error('曲库服务不可用。')
-  return normalizeSnapshot(await response.json() as LibrarySnapshot)
+/** There is no library service at all (static deploy): songs live in this browser. */
+export class LibraryUnavailableError extends Error {}
+
+/**
+ * Read the library. A missing service throws LibraryUnavailableError; a service
+ * that answers with an error (e.g. the Drive file could not be read) throws a
+ * plain Error, which must not be mistaken for "no library": the songs are still there.
+ */
+export async function fetchLibrary(fetcher: typeof fetch = fetch): Promise<LibrarySnapshot> {
+  const response = await fetcher(libraryUrl, { cache: 'no-store' })
+  const isJson = response.headers.get('content-type')?.includes('json')
+  if (!isJson) throw new LibraryUnavailableError('曲库服务不可用。')
+  const body = await response.json() as LibrarySnapshot & { error?: string }
+  if (!response.ok || typeof body.storage !== 'string') throw new Error(`曲库读取失败：${body.error || `HTTP ${response.status}`}`)
+  return normalizeSnapshot(body)
+}
+
+/** fetchLibrary with a few retries for server errors (a cloud file still downloading). */
+export async function fetchLibraryWithRetry(delays = [800, 2000, 4000], fetcher: typeof fetch = fetch, wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))) {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return await fetchLibrary(fetcher)
+    } catch (error) {
+      if (error instanceof LibraryUnavailableError || attempt >= delays.length) throw error
+      await wait(delays[attempt])
+    }
+  }
 }
 
 export async function saveLibrarySong(song: Song): Promise<Song> {

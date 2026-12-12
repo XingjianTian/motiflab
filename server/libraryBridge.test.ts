@@ -4,7 +4,7 @@ import { createServer, type Server } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { createLibraryMiddleware, parseLibraryDocument, scoreFolderOf } from './libraryBridge'
+import { createLibraryMiddleware, isTransientReadError, parseLibraryDocument, readCloudText, scoreFolderOf } from './libraryBridge'
 
 /* Runs the real middleware against a throwaway library folder — never the owner's library. */
 let directory = ''
@@ -121,5 +121,49 @@ describe('library bridge, phase 2', () => {
     expect((await fetch(`${base}/import`, json('POST', {}))).status).toBe(500)
     expect((await fetch(`${base}/arrangements/arr-1`, { method: 'DELETE' })).ok).toBe(true)
     expect((await stored()).arrangements).toEqual([])
+  })
+})
+
+/* Regression: a Google Drive file evicted to a placeholder failed to read with "Unknown system error -11". */
+describe('readCloudText', () => {
+  const driveError = () => Object.assign(new Error('Unknown system error -11: Unknown system error -11, read'), { errno: -11, code: 'Unknown system error -11' })
+
+  it('recognises transient cloud read errors', () => {
+    expect(isTransientReadError(driveError())).toBe(true)
+    expect(isTransientReadError(Object.assign(new Error('x'), { code: 'EDEADLK' }))).toBe(true)
+    expect(isTransientReadError(Object.assign(new Error('x'), { code: 'ENOENT' }))).toBe(false)
+  })
+
+  it('retries a busy placeholder until it downloads', async () => {
+    let calls = 0
+    const read = async () => { calls += 1; if (calls < 3) throw Object.assign(new Error('busy'), { code: 'EAGAIN' }); return Buffer.from('{"songs":[]}') }
+    await expect(readCloudText('/x', { read, fallback: async () => Buffer.from('fallback'), delays: [1, 1, 1] })).resolves.toBe('{"songs":[]}')
+    expect(calls).toBe(3)
+  })
+
+  it('reads through the helper at once when this process may not download placeholders (-11)', async () => {
+    let calls = 0
+    const read = async () => { calls += 1; throw driveError() }
+    await expect(readCloudText('/x', { read, fallback: async () => Buffer.from('via helper'), delays: [1, 1, 1] })).resolves.toBe('via helper')
+    expect(calls).toBe(1)
+    await expect(readCloudText('/x', { read, fallback: async () => { throw new Error('helper failed') }, delays: [1] })).rejects.toThrow('曲库文件暂时读不出来')
+  })
+
+  it('falls back to the helper after retries, then reports a clear error', async () => {
+    const read = async () => { throw Object.assign(new Error('busy'), { code: 'EAGAIN' }) }
+    await expect(readCloudText('/x', { read, fallback: async () => Buffer.from('via cat'), delays: [1] })).resolves.toBe('via cat')
+    await expect(readCloudText('/x', { read, fallback: async () => { throw new Error('cat failed') }, delays: [1] })).rejects.toThrow('曲库文件暂时读不出来')
+  })
+
+  it.runIf(process.platform === 'darwin')('reads a file through the real macOS helper', async () => {
+    const path = join(directory, 'helper-read.json')
+    await writeFile(path, '{"title":"诗与娴"}')
+    const read = async () => { throw driveError() }
+    await expect(readCloudText(path, { read })).resolves.toBe('{"title":"诗与娴"}')
+  })
+
+  it('does not hide real errors', async () => {
+    const read = async () => { throw Object.assign(new Error('missing'), { code: 'ENOENT' }) }
+    await expect(readCloudText('/x', { read, fallback: async () => Buffer.from('nope'), delays: [1] })).rejects.toThrow('missing')
   })
 })

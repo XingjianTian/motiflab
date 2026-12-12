@@ -930,6 +930,12 @@ kbd { padding: 2px 5px; border: 1px solid var(--line); border-radius: 3px; font:
 .filter-tabs button { min-height: 32px; }
 .filter-tabs span { font-size: var(--fs-xs); }
 .tag-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.active-filters { display: inline-flex; align-items: center; gap: 10px; color: var(--muted); font-size: var(--fs-xs); }
+.active-filters .text-button { display: inline-flex; align-items: center; gap: 4px; min-height: 26px; color: var(--accent); font-size: var(--fs-xs); }
+.library-alert { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; margin: 0 0 18px; padding: 12px 14px; border: 1px solid var(--danger); border-radius: 6px; color: var(--danger); font-size: var(--fs-sm); line-height: 1.5; }
+.library-alert strong { display: block; color: var(--danger); }
+.library-alert .secondary-button { flex: 0 0 auto; }
+.empty-state .secondary-button, .empty-state .text-button { margin: 14px 6px 0; }
 .tag-chip { height: 26px; padding: 0 10px; border: 1px solid var(--line); border-radius: 13px; background: transparent; color: var(--muted); font-size: var(--fs-xs); }
 .tag-chip.active { border-color: var(--ink); background: var(--ink); color: var(--on-ink); }
 table.song-table { width: 100%; border-collapse: collapse; border-top: 1px solid var(--ink); }
