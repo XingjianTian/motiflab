@@ -1501,3 +1501,29 @@ kbd { padding: 1px 6px; border: 1px solid var(--line-dark); border-bottom-width:
   .recent-cards { grid-template-columns: 1fr; }
   .continue-section .score-ribbon .score-step:nth-child(n+5) { display: none; }
 }
+
+/* English labels run longer than the Chinese ones the layout was drawn for. Chinese is not affected. */
+:lang(en) .song-table thead th, :lang(en) .song-table td:nth-child(4) > small { white-space: nowrap; }
+@media (min-width: 821px) { :lang(en) .song-title-cell { width: 36%; } }
+:lang(en) .song-title-cell > span:last-child { max-width: calc(100% - 52px); }
+:lang(en) .segmented button { padding: 0 11px; }
+@media (min-width: 821px) {
+  :lang(en) .studio-head-actions { flex-wrap: nowrap; flex-shrink: 0; }
+  :lang(en) .practice-feedback:not(.free-feedback) { grid-template-columns: 1.5fr .75fr .4fr .55fr .8fr; }
+  :lang(en) .practice-feedback .feedback-stat { padding-inline: 12px; white-space: nowrap; }
+}
+@media (max-width: 600px) {
+  :lang(en) .practice-source { white-space: normal; }
+  :lang(en) .free-navigation { height: auto; min-height: 44px; flex-wrap: wrap; gap: 4px 12px; padding-block: 6px; }
+  :lang(en) .free-tools { flex-wrap: wrap; gap: 4px 12px; }
+  :lang(en) .plan-list > button { grid-template-columns: 34px minmax(0, 1fr) 20px; }
+  :lang(en) .leadsheet-item .leadsheet-actions { grid-column: 1 / -1; }
+  :lang(en) .segmented:not(.sm) button { padding: 0 8px; }
+}
+@media (min-width: 1121px) and (max-width: 1400px) {
+  :lang(en) .practice-toolbar { gap: 8px; }
+  :lang(en) .practice-toolbar .segmented button { padding: 0 6px; }
+  :lang(en) .practice-toolbar .transport-buttons button { padding-inline: 10px; }
+  :lang(en) .practice-toolbar .tempo-control input { width: 56px; min-width: 0; }
+  :lang(en) .practice-title .practice-source { max-width: 190px; overflow: hidden; text-overflow: ellipsis; }
+}

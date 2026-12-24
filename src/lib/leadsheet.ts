@@ -1,4 +1,6 @@
 import { noteName, type PracticeStep, type ScoreNote, type Song } from '../types'
+import { ARTISTS, LEVELS, storedKey } from '../data/stored'
+import { CodedError } from './codedError.ts'
 
 /** A note of a transcribed piano score, as written (beats from the first bar). */
 export type PianoNote = {
@@ -60,7 +62,7 @@ const degreeBySemitone: Record<number, string> = {
 /** Pitch class of jianpu "1": the tonic for major keys, the relative major for minor keys. */
 export function jianpuTonic(key: LeadsheetDocument['key']) {
   const tonic = pitchClasses[key.tonic]
-  if (tonic === undefined) throw new Error(`无法识别调性 ${key.tonic}`)
+  if (tonic === undefined) throw new CodedError('keyUnknown', { key: key.tonic })
   return key.mode === 'minor' ? (tonic + 3) % 12 : tonic
 }
 
@@ -74,7 +76,7 @@ export const isPianoDocument = (document: LeadsheetDocument) => document.kind ==
 export const documentFiles = (document: LeadsheetDocument) => document.files.piano ?? document.files.block ?? Object.values(document.files)[0] ?? {}
 
 export function keyDisplay(key: LeadsheetDocument['key']) {
-  return `${key.tonic.replace('#', '♯').replace(/b$/, '♭')} ${key.mode === 'minor' ? '小调' : '大调'}`
+  return storedKey(key.tonic.replace('#', '♯').replace(/b$/, '♭'), key.mode === 'minor')
 }
 
 /**
@@ -198,12 +200,12 @@ export function leadsheetToSong(document: LeadsheetDocument, scoreBaseUrl: strin
   return {
     id: `leadsheet-${document.id}`,
     title: title.trim() || document.title,
-    artist: piano ? '钢琴扒谱 · 伴奏 + 人声旋律' : '旋律 + 和弦钢琴谱',
+    artist: piano ? ARTISTS.piano : ARTISTS.simple,
     key: keyDisplay(document.key),
     jianpuKey: `1 = ${majorNames[jianpuTonic(document.key)]}`,
     bpm: Math.round(document.bpm),
     meter: document.meter || 4,
-    level: piano ? '自选曲 · 钢琴扒谱' : '自选曲 · 柱式和弦',
+    level: piano ? LEVELS.piano : LEVELS.simple,
     source: 'leadsheet',
     leadsheetId: document.id,
     arrangement: piano ? 'piano' : 'simple',

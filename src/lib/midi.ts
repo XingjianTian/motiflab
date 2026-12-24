@@ -1,3 +1,5 @@
+import { storedKey } from '../data/stored';
+
 export interface MidiNote {
   startTick: number;
   durationTicks: number;
@@ -317,5 +319,5 @@ const MINOR_BY_SHARPS = ['A♭', 'E♭', 'B♭', 'F', 'C', 'G', 'D', 'A', 'E', '
 /** "G 大调" / "E 小调" from a key signature event. */
 export function keySignatureName(signature: KeySignature): string {
   const index = Math.max(-7, Math.min(7, signature.sharps)) + 7;
-  return `${(signature.minor ? MINOR_BY_SHARPS : MAJOR_BY_SHARPS)[index]} ${signature.minor ? '小调' : '大调'}`;
+  return storedKey((signature.minor ? MINOR_BY_SHARPS : MAJOR_BY_SHARPS)[index], signature.minor);
 }

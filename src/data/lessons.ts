@@ -1,41 +1,44 @@
 import type { PracticeSession } from '../types'
 
 export type LessonPreset = { loop?: string; hints?: 0 | 1; mode?: 'full' | 'melody' | 'chords'; rhythm?: 'wait' | 'rhythm' | 'step' }
-/** A lesson practises one built-in song with a preset; it is done at `target` accuracy in a finished run. */
-export type Lesson = { id: string; title: string; songId?: string; preset?: LessonPreset; target?: number; link?: { to: string; label: string }; goal: string }
-export type Stage = { number: string; title: string; subtitle: string; lessons: Lesson[] }
+/**
+ * A lesson practises one built-in song with a preset; it is done at `target` accuracy in a finished run.
+ * Titles and goals are in the interface texts (`learn.stages`, `learn.lessons`).
+ */
+export type Lesson = { id: string; songId?: string; preset?: LessonPreset; target?: number; link?: string }
+export type Stage = { number: string; lessons: Lesson[] }
 
 export const stages: Stage[] = [
   {
-    number: '01', title: '听见音高', subtitle: '音阶 · 简谱 · 单音旋律',
+    number: '01',
     lessons: [
-      { id: 'scale', title: '第一条 C 大调', songId: 'first-scale', preset: { rhythm: 'step' }, target: 0.8, goal: '一步一步弹完，准确率 80%' },
-      { id: 'find', title: '听音找位置', songId: 'morning-motif', preset: { rhythm: 'step', hints: 0, mode: 'melody' }, target: 0.8, goal: '关掉提示、只弹右手，准确率 80%' },
-      { id: 'two-bars', title: '两小节旋律', songId: 'morning-motif', preset: { rhythm: 'wait', mode: 'melody' }, target: 0.85, goal: '等我弹、右手，准确率 85%' },
+      { id: 'scale', songId: 'first-scale', preset: { rhythm: 'step' }, target: 0.8 },
+      { id: 'find', songId: 'morning-motif', preset: { rhythm: 'step', hints: 0, mode: 'melody' }, target: 0.8 },
+      { id: 'two-bars', songId: 'morning-motif', preset: { rhythm: 'wait', mode: 'melody' }, target: 0.85 },
     ],
   },
   {
-    number: '02', title: '让音一起发生', subtitle: '音程 · 三和弦 · 转位',
+    number: '02',
     lessons: [
-      { id: 'triads', title: '三和弦的色彩', songId: 'triad-colors', preset: { rhythm: 'step' }, target: 0.8, goal: '大、小、减、增三和弦各弹一遍，准确率 80%' },
-      { id: 'pop', title: 'C–G–Am–F', songId: 'evening-air', preset: { rhythm: 'wait' }, target: 0.85, goal: '等我弹，准确率 85%' },
-      { id: 'harmonise', title: '为旋律配和弦', songId: 'melody-harmony', preset: { rhythm: 'wait' }, target: 0.8, goal: '右手旋律 + 左手和弦，准确率 80%' },
+      { id: 'triads', songId: 'triad-colors', preset: { rhythm: 'step' }, target: 0.8 },
+      { id: 'pop', songId: 'evening-air', preset: { rhythm: 'wait' }, target: 0.85 },
+      { id: 'harmonise', songId: 'melody-harmony', preset: { rhythm: 'wait' }, target: 0.8 },
     ],
   },
   {
-    number: '03', title: '把时间弹出形状', subtitle: '节拍 · 鼓组 · 轻重',
+    number: '03',
     lessons: [
-      { id: 'sixteen', title: '认识十六步', songId: 'sixteen-steps', preset: { rhythm: 'rhythm' }, target: 0.8, goal: '跟节拍，准确率 80%（适合 C16）' },
-      { id: 'kick-snare', title: '底鼓与军鼓', songId: 'kick-snare', preset: { rhythm: 'rhythm' }, target: 0.85, goal: '跟节拍，准确率 85%' },
-      { id: 'fill', title: '四小节加花', songId: 'four-bar-fill', preset: { rhythm: 'rhythm' }, target: 0.85, goal: '跟节拍，准确率 85%' },
+      { id: 'sixteen', songId: 'sixteen-steps', preset: { rhythm: 'rhythm' }, target: 0.8 },
+      { id: 'kick-snare', songId: 'kick-snare', preset: { rhythm: 'rhythm' }, target: 0.85 },
+      { id: 'fill', songId: 'four-bar-fill', preset: { rhythm: 'rhythm' }, target: 0.85 },
     ],
   },
   {
-    number: '04', title: '完成自己的作品', subtitle: '音色 · 伴奏 · 编曲',
+    number: '04',
     lessons: [
-      { id: 'texture', title: '织体与层次', link: { to: '/studio', label: '去创作页' }, goal: '在创作页给一首歌配两种伴奏织体' },
-      { id: 'sections', title: '段落与动态', link: { to: '/studio', label: '去创作页' }, goal: '把前奏和副歌编成不同的织体并保存' },
-      { id: 'export', title: '导出第一首作品', link: { to: '/studio', label: '去创作页' }, goal: '在创作页导出 MIDI' },
+      { id: 'texture', link: '/studio' },
+      { id: 'sections', link: '/studio' },
+      { id: 'export', link: '/studio' },
     ],
   },
 ]

@@ -1,9 +1,10 @@
 import { createContext, useContext } from 'react'
+import type { Text } from '../i18n'
 
-export type ToastAction = { label: string; onClick: () => void }
+export type ToastAction = { label: Text; onClick: () => void }
 export type ToastInput = {
-  message: string
-  detail?: string
+  message: Text
+  detail?: Text
   tone?: 'success' | 'error' | 'info'
   actions?: ToastAction[]
   /** milliseconds; 0 keeps it until closed */

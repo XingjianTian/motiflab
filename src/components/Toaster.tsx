@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { CheckCircle2, CircleAlert, Info, X } from 'lucide-react'
+import { show, useMessages } from '../i18n'
 import { ToastContext, type ToastInput } from '../hooks/useToast'
 
 type Toast = ToastInput & { id: number }
 
-/** Small bottom-right notices: "已存入曲库 · 去练习", "已删除 · 撤销". */
+/** Small bottom-right notices: "Added to your library · Practice", "Deleted · Undo". */
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([])
+  const m = useMessages()
   const nextId = useRef(1)
   const timers = useRef(new Map<number, number>())
 
@@ -34,17 +36,17 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <ToastContext.Provider value={value}>
       {children}
-      <div className="toaster" role="region" aria-label="通知">
+      <div className="toaster" role="region" aria-label={m.toast.region}>
         {toasts.map((toast) => {
           const Icon = toast.tone === 'error' ? CircleAlert : toast.tone === 'info' ? Info : CheckCircle2
           return (
             <div className={`toast ${toast.tone ?? 'success'}`} key={toast.id} role={toast.tone === 'error' ? 'alert' : 'status'}>
               <Icon size={18} aria-hidden="true" />
-              <div className="toast-copy"><strong>{toast.message}</strong>{toast.detail && <small>{toast.detail}</small>}</div>
-              {toast.actions?.map((action) => (
-                <button key={action.label} className="toast-action" onClick={() => { action.onClick(); dismiss(toast.id) }}>{action.label}</button>
+              <div className="toast-copy"><strong>{show(m, toast.message)}</strong>{toast.detail && <small>{show(m, toast.detail)}</small>}</div>
+              {toast.actions?.map((action, index) => (
+                <button key={index} className="toast-action" onClick={() => { action.onClick(); dismiss(toast.id) }}>{show(m, action.label)}</button>
               ))}
-              <button className="toast-close" aria-label="关闭通知" onClick={() => dismiss(toast.id)}><X size={15} /></button>
+              <button className="toast-close" aria-label={m.toast.close} onClick={() => dismiss(toast.id)}><X size={15} /></button>
             </div>
           )
         })}

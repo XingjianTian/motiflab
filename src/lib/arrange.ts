@@ -1,6 +1,7 @@
 import type { Song } from '../types'
 import { chordToNotes } from './chords'
 import { detectChord } from './chordDetect'
+import { ARRANGEMENT_SUFFIX, C_MAJOR, NEW_ARRANGEMENT, SECTIONS, TRACKS, numberedSection } from '../data/stored'
 import { barCount, barOfBeat } from './loop'
 import { scoreEnd, scoreOf, stepBeats } from './score'
 
@@ -18,16 +19,14 @@ export type Pattern =
   | 'root' | 'rootFifth' | 'walking'
   | 'basic' | 'backbeat' | 'halftime'
 
-export const PATTERNS: Record<TrackKind, { id: Pattern; name: string }[]> = {
-  melody: [{ id: 'melody', name: '原曲旋律' }],
-  harmony: [
-    { id: 'block', name: '柱式' }, { id: 'broken', name: '分解' }, { id: 'alberti', name: '阿尔贝蒂' },
-    { id: 'arpeggio', name: '琶音' }, { id: 'rhythm', name: '节奏型' }, { id: 'pad', name: '长音铺底' },
-  ],
-  bass: [{ id: 'root', name: '根音' }, { id: 'rootFifth', name: '根音 + 五音' }, { id: 'walking', name: '行走低音' }],
-  drums: [{ id: 'basic', name: '基础' }, { id: 'backbeat', name: '反拍' }, { id: 'halftime', name: '半速' }],
+/** Patterns per track kind; names are in the interface texts (`studio.patterns`, `studio.kinds`). */
+export const PATTERNS: Record<TrackKind, Pattern[]> = {
+  melody: ['melody'],
+  harmony: ['block', 'broken', 'alberti', 'arpeggio', 'rhythm', 'pad'],
+  bass: ['root', 'rootFifth', 'walking'],
+  drums: ['basic', 'backbeat', 'halftime'],
 }
-export const KIND_LABELS: Record<TrackKind, string> = { melody: '旋律', harmony: '和声', bass: '低音', drums: '鼓组' }
+export const TRACK_KINDS = Object.keys(PATTERNS) as TrackKind[]
 
 export type Section = { id: string; name: string; bars: number }
 export type ArrangementTrack = {
@@ -64,13 +63,13 @@ export type NoteEvent = { trackId: string; beat: number; duration: number; midi:
 const id = () => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : Math.random().toString(36).slice(2))
 
 /** Sections of up to 8 bars covering `bars`. */
-export function defaultSections(bars: number, names = ['前奏', '主歌', '副歌', '间奏', '主歌 2', '副歌 2', '尾声']): Section[] {
+export function defaultSections(bars: number, names: string[] = [SECTIONS.intro, SECTIONS.verse, SECTIONS.chorus, SECTIONS.interlude, SECTIONS.verse2, SECTIONS.chorus2, SECTIONS.outro]): Section[] {
   const sections: Section[] = []
   let left = bars
   let index = 0
   while (left > 0) {
     const size = Math.min(8, left)
-    sections.push({ id: id(), name: names[index] ?? `段落 ${index + 1}`, bars: size })
+    sections.push({ id: id(), name: names[index] ?? numberedSection(index + 1), bars: size })
     left -= size
     index += 1
   }
@@ -80,10 +79,10 @@ export function defaultSections(bars: number, names = ['前奏', '主歌', '副�
 export function defaultTracks(sections: Section[], withMelody: boolean): ArrangementTrack[] {
   const fill = (pattern: Pattern, skipFirst = false) => Object.fromEntries(sections.map((section, index) => [section.id, skipFirst && index === 0 ? 'off' : pattern])) as Record<string, Pattern>
   return [
-    ...(withMelody ? [{ id: id(), name: '旋律', kind: 'melody' as const, cells: fill('melody', true), volume: 0.8, octave: 0 }] : []),
-    { id: id(), name: '钢琴伴奏', kind: 'harmony', cells: Object.fromEntries(sections.map((section, index) => [section.id, index === 0 ? 'arpeggio' : index % 2 ? 'broken' : 'block'])) as Record<string, Pattern>, volume: 0.6, octave: 0 },
-    { id: id(), name: '低音', kind: 'bass', cells: fill('rootFifth', true), volume: 0.7, octave: 0 },
-    { id: id(), name: '鼓组', kind: 'drums', cells: fill('basic', true), volume: 0.55, octave: 0 },
+    ...(withMelody ? [{ id: id(), name: TRACKS.melody, kind: 'melody' as const, cells: fill('melody', true), volume: 0.8, octave: 0 }] : []),
+    { id: id(), name: TRACKS.piano, kind: 'harmony', cells: Object.fromEntries(sections.map((section, index) => [section.id, index === 0 ? 'arpeggio' : index % 2 ? 'broken' : 'block'])) as Record<string, Pattern>, volume: 0.6, octave: 0 },
+    { id: id(), name: TRACKS.bass, kind: 'bass', cells: fill('rootFifth', true), volume: 0.7, octave: 0 },
+    { id: id(), name: TRACKS.drums, kind: 'drums', cells: fill('basic', true), volume: 0.55, octave: 0 },
   ]
 }
 
@@ -109,16 +108,16 @@ export function arrangementFromSong(song: Song, now = new Date().toISOString()):
   const chords = chordsFromSong(song)
   const sections = defaultSections(chords.length)
   return {
-    id: id(), name: `${song.title} · 编配`, songId: song.id, key: song.key, bpm: song.bpm, meter: song.meter ?? 4,
+    id: id(), name: `${song.title}${ARRANGEMENT_SUFFIX}`, songId: song.id, key: song.key, bpm: song.bpm, meter: song.meter ?? 4,
     chords, sections, tracks: defaultTracks(sections, true), createdAt: now, updatedAt: now,
   }
 }
 
 export function emptyArrangement(options: { key?: string; bpm?: number; meter?: number; chords?: string[] } = {}, now = new Date().toISOString()): Arrangement {
   const chords = options.chords ?? ['C', 'G', 'Am', 'F', 'C', 'G', 'F', 'C']
-  const sections = defaultSections(chords.length, ['主歌', '副歌', '桥段', '尾声'])
+  const sections = defaultSections(chords.length, [SECTIONS.verse, SECTIONS.chorus, SECTIONS.bridge, SECTIONS.outro])
   return {
-    id: id(), name: '新的编配', songId: null, key: options.key ?? 'C 大调', bpm: options.bpm ?? 90, meter: options.meter ?? 4,
+    id: id(), name: NEW_ARRANGEMENT, songId: null, key: options.key ?? C_MAJOR, bpm: options.bpm ?? 90, meter: options.meter ?? 4,
     chords, sections, tracks: defaultTracks(sections, false), createdAt: now, updatedAt: now,
   }
 }

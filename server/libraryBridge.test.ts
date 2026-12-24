@@ -57,6 +57,19 @@ describe('library bridge', () => {
     expect([snapshot.playlists, snapshot.favorites, snapshot.sessions]).toEqual([[], [], []])
   })
 
+  it('reads Chinese default names, keys and tags exactly as saved', () => {
+    const songs = [{ id: 'c', title: '自由弹奏 12/1 20:15', artist: '自由弹奏录音', key: 'G 大调', level: '我的录音', tags: ['录音'], source: 'midi', steps: [] }]
+    const playlists = [{ id: 'p', name: '新歌单 2', songIds: ['c'], createdAt: 'T' }]
+    const sessions = [{ id: 's', songId: 'morning-motif', songTitle: '晨光动机', startedAt: '2026-12-10T10:00:00Z' }]
+    const document = parseLibraryDocument(JSON.stringify({ songs, playlists, favorites: ['c'], sessions }))
+    expect([document.songs, document.playlists, document.favorites, document.sessions]).toEqual([songs, playlists, ['c'], sessions])
+  })
+
+  it('answers errors with a code next to the text', async () => {
+    const response = await fetch(`${base}/sessions`, json('POST', { songId: 'x' }))
+    expect(await response.json()).toMatchObject({ error: '练习记录不完整。', code: 'sessionIncomplete' })
+  })
+
   it('saves collections and sessions and keeps unknown keys and songs', async () => {
     const playlists = [{ id: 'p', name: '本周', songIds: ['old', 'plain'], createdAt: 'T' }]
     expect((await fetch(`${base}/collections`, json('PUT', { playlists, favorites: ['old', 'old'] }))).ok).toBe(true)

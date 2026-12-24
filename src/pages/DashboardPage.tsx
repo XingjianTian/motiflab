@@ -4,16 +4,18 @@ import { Link, useNavigate } from 'react-router-dom'
 import { ScoreRibbon } from '../components/ScoreRibbon'
 import { SongCover } from '../components/ui/SongCover'
 import { useStudio } from '../context/StudioContext'
+import { C_MAJOR } from '../data/stored'
+import { useMessages, type Messages } from '../i18n'
+import { keyText, sessionTitle, songArtist, songTitle } from '../i18n/display'
 import { useJobs } from '../hooks/useJobs'
 import { sourceKind } from '../lib/libraryQuery'
 import { barOfBeat } from '../lib/loop'
 import { practicePath } from '../lib/progress'
-import { stageLabels } from '../lib/reimport'
 import { stepBeats } from '../lib/score'
 import { formatAccuracy, formatDuration, recentSongIds, relativeTime, songStats, todaysSessions, weekSummary } from '../lib/sessions'
 import type { Song } from '../types'
 
-const today = () => new Intl.DateTimeFormat('zh-CN', { month: 'long', day: 'numeric', weekday: 'long' }).format(new Date())
+const today = (m: Messages) => new Intl.DateTimeFormat(m.locale, { month: 'long', day: 'numeric', weekday: 'long' }).format(new Date())
 
 /** Songs whose demo played to the end today (plan step 01). */
 function listenedToday() {
@@ -24,6 +26,7 @@ function listenedToday() {
 }
 
 export function DashboardPage() {
+  const m = useMessages()
   const navigate = useNavigate()
   const { lastSong, songs, progress, sessions, device, findSong, isBuiltIn } = useStudio()
   const { jobs } = useJobs()
@@ -62,87 +65,91 @@ export function DashboardPage() {
   const todays = todaysSessions(sessions).filter((session) => session.songId === planSong.id)
   const loopStart = (position?.bar ?? 0) + 1
   const plan = [
-    { id: 'listen', icon: Headphones, title: '先听，再弹', detail: '打开曲目并自动播放示范，跟着唱出旋律方向', to: practicePath(planSong.id, { autoplay: 'listen' }), done: listenedToday().includes(planSong.id) },
-    { id: 'loop', icon: Repeat, title: '两小节循环', detail: `循环第 ${loopStart}–${loopStart + 1} 小节，等我弹 · ${device === 'piano' ? '在电钢琴上找准音高与指法' : '在 C16 上找准垫位与组合'}`, to: practicePath(planSong.id, { loop: `${loopStart}-${loopStart + 1}`, rhythm: 'wait' }), done: todays.some((session) => session.loop) },
-    { id: 'full', icon: LightbulbOff, title: '关掉提示，完整一遍', detail: '跟节拍、双手、不标目标音，弹完会记录准确率', to: practicePath(planSong.id, { hints: 0, rhythm: 'rhythm', mode: 'full' }), done: todays.some((session) => session.completed && session.hints === false && !session.loop) },
+    { id: 'listen', icon: Headphones, title: m.dashboard.listenTitle, detail: m.dashboard.listenDetail, to: practicePath(planSong.id, { autoplay: 'listen' }), done: listenedToday().includes(planSong.id) },
+    { id: 'loop', icon: Repeat, title: m.dashboard.loopTitle, detail: m.dashboard.loopDetail(loopStart, loopStart + 1, device === 'piano'), to: practicePath(planSong.id, { loop: `${loopStart}-${loopStart + 1}`, rhythm: 'wait' }), done: todays.some((session) => session.loop) },
+    { id: 'full', icon: LightbulbOff, title: m.dashboard.fullTitle, detail: m.dashboard.fullDetail, to: practicePath(planSong.id, { hints: 0, rhythm: 'rhythm', mode: 'full' }), done: todays.some((session) => session.completed && session.hints === false && !session.loop) },
   ]
   const doneCount = plan.filter((step) => step.done).length
 
   return (
     <div className="dashboard-page page-enter">
       <header className="page-title-row">
-        <div><h1>今日</h1><p className="page-subtitle">{today()}</p></div>
-        <p className="page-title-meta">{week.count ? `本周练习 ${week.activeDays} 天 · ${formatDuration(week.seconds)}` : '本周还没有练习记录'}</p>
+        <div><h1>{m.dashboard.title}</h1><p className="page-subtitle">{today(m)}</p></div>
+        <p className="page-title-meta">{week.count ? m.dashboard.week(week.activeDays, formatDuration(week.seconds, m)) : m.dashboard.weekNone}</p>
       </header>
 
       <section className="continue-section">
-        <div className="section-topline"><span>继续练习</span>{song && <span>{song.key} · {song.bpm} BPM</span>}</div>
+        <div className="section-topline"><span>{m.dashboard.continue}</span>{song && <span>{keyText(m, song.key)} · {song.bpm} BPM</span>}</div>
         <div className="continue-grid">
           {song ? (
             <div className="piece-copy">
               <p className="piece-index">
-                {saved ? `上次停在${position?.bar !== null && position?.bar !== undefined ? `第 ${position.bar + 1} 小节` : `第 ${position!.index + 1} 个位置`} · ${relativeTime(saved.updatedAt)}` : '上次打开的曲目'}
+                {saved
+                  ? position?.bar !== null && position?.bar !== undefined
+                    ? m.dashboard.stoppedAtBar(position.bar + 1, relativeTime(saved.updatedAt, undefined, m))
+                    : m.dashboard.stoppedAtStep(position!.index + 1, relativeTime(saved.updatedAt, undefined, m))
+                  : m.dashboard.lastOpened}
               </p>
-              <h2>{song.title}</h2>
-              <p className="piece-artist">{song.artist}</p>
+              <h2>{songTitle(m, song)}</h2>
+              <p className="piece-artist">{songArtist(m, song)}</p>
               <p className="piece-stats">
                 {stats && stats.count
-                  ? <>练过 {stats.count} 次 · 最好 {formatAccuracy(stats.best)} · 上次 {formatAccuracy(stats.last?.accuracy)}</>
-                  : '还没有完成过跟弹，准确率会在第一次跟弹后出现。'}
+                  ? m.dashboard.stats(stats.count, formatAccuracy(stats.best), formatAccuracy(stats.last?.accuracy))
+                  : m.dashboard.noRuns}
               </p>
               <div className="piece-actions">
-                <button className="primary-button" onClick={() => navigate(practicePath(song.id))}><Play size={17} fill="currentColor" />继续练习</button>
-                <button className="text-button" onClick={() => navigate('/library')}>打开曲库<ArrowRight size={16} /></button>
+                <button className="primary-button" onClick={() => navigate(practicePath(song.id))}><Play size={17} fill="currentColor" />{m.dashboard.continue}</button>
+                <button className="text-button" onClick={() => navigate('/library')}>{m.dashboard.openLibrary}<ArrowRight size={16} /></button>
               </div>
             </div>
           ) : (
             <div className="piece-copy">
-              <p className="piece-index">还没有练习记录</p>
-              <h2>从哪里开始？</h2>
-              <p className="piece-artist">可以先随便弹弹，或者从曲库选一首跟弹。</p>
+              <p className="piece-index">{m.dashboard.noHistory}</p>
+              <h2>{m.dashboard.whereToStart}</h2>
+              <p className="piece-artist">{m.dashboard.startHint}</p>
               <div className="piece-actions">
-                <button className="primary-button" onClick={() => navigate('/practice')}><KeyboardMusic size={17} />自由弹奏</button>
-                <button className="secondary-button" onClick={() => navigate('/library')}><LibraryBig size={16} />从曲库选一首</button>
+                <button className="primary-button" onClick={() => navigate('/practice')}><KeyboardMusic size={17} />{m.common.freePlay}</button>
+                <button className="secondary-button" onClick={() => navigate('/library')}><LibraryBig size={16} />{m.dashboard.pickFromLibrary}</button>
               </div>
             </div>
           )}
           <div className="recent-panel">
             {activeJobs.length > 0 && (
               <div className="job-list">
-                <p className="recent-title">导入中的任务</p>
+                <p className="recent-title">{m.dashboard.importing}</p>
                 {activeJobs.map((job) => (
-                  <div key={job.id} className="job-line"><LoaderCircle size={14} className="spin" /><span><strong>{job.title}</strong><small>{stageLabels[job.stage]} · {Math.round(job.progress * 100)}%</small></span></div>
+                  <div key={job.id} className="job-line"><LoaderCircle size={14} className="spin" /><span><strong>{job.title}</strong><small>{m.jobs.stages[job.stage]} · {Math.round(job.progress * 100)}%</small></span></div>
                 ))}
               </div>
             )}
-            <p className="recent-title">最近练习</p>
+            <p className="recent-title">{m.dashboard.recentPractice}</p>
             {recentSessions.length ? (
               <ul>
                 {recentSessions.map((session) => (
                   <li key={session.id}>
                     <Link to={practicePath(session.songId)}>
-                      <span><strong>{session.songTitle}</strong><small>{relativeTime(session.startedAt)} · {formatDuration(session.durationSec)}{session.completed ? '' : ' · 未弹完'}</small></span>
+                      <span><strong>{sessionTitle(m, session)}</strong><small>{relativeTime(session.startedAt, undefined, m)} · {formatDuration(session.durationSec, m)}{session.completed ? '' : ` · ${m.dashboard.unfinished}`}</small></span>
                       <em>{formatAccuracy(session.accuracy)}</em>
                     </Link>
                   </li>
                 ))}
               </ul>
-            ) : <p className="recent-empty">完成或暂停一次跟弹后，这里会记下日期、曲目、时长和准确率。</p>}
+            ) : <p className="recent-empty">{m.dashboard.recentEmpty}</p>}
           </div>
         </div>
-        {ribbon && <ScoreRibbon steps={ribbon.steps} currentIndex={ribbon.current} compact keyLabel={song!.jianpuKey ?? (song!.key === 'C 大调' ? '1 = C' : '调性待校对')} keyName={song!.key} meter={song!.meter} score={song!.score} />}
+        {ribbon && <ScoreRibbon steps={ribbon.steps} currentIndex={ribbon.current} compact keyLabel={song!.jianpuKey ?? (song!.key === C_MAJOR ? '1 = C' : m.chords.keyToCheck)} keyName={song!.key} meter={song!.meter} score={song!.score} />}
       </section>
 
       {recentSongs.length > 0 && (
-        <section className="recent-row" aria-label="最近">
-          <div className="plan-heading"><h2>最近</h2><span>最近练过或刚导入的曲目</span></div>
+        <section className="recent-row" aria-label={m.dashboard.recent}>
+          <div className="plan-heading"><h2>{m.dashboard.recent}</h2><span>{m.dashboard.recentHint}</span></div>
           <div className="recent-cards">
             {recentSongs.map((item) => {
               const itemStats = songStats(sessions, item.id)
               return (
                 <Link key={item.id} className="recent-card" to={practicePath(item.id)}>
                   <SongCover song={item} kind={isBuiltIn(item) ? 'builtin' : sourceKind(item)} size={44} />
-                  <span><strong>{item.title}</strong><small>{itemStats.count ? `最好 ${formatAccuracy(itemStats.best)} · ${relativeTime(itemStats.last!.startedAt)}` : item.addedAt ? `导入于 ${relativeTime(item.addedAt)}` : item.artist}</small></span>
+                  <span><strong>{songTitle(m, item)}</strong><small>{itemStats.count ? m.dashboard.best(formatAccuracy(itemStats.best), relativeTime(itemStats.last!.startedAt, undefined, m)) : item.addedAt ? m.dashboard.importedAt(relativeTime(item.addedAt, undefined, m)) : songArtist(m, item)}</small></span>
                 </Link>
               )
             })}
@@ -151,14 +158,14 @@ export function DashboardPage() {
       )}
 
       <section className="today-plan">
-        <div className="plan-heading"><h2>今日练习</h2><span>{planSong.title} · 已完成 {doneCount} / {plan.length}</span></div>
+        <div className="plan-heading"><h2>{m.dashboard.plan}</h2><span>{m.dashboard.planProgress(songTitle(m, planSong), doneCount, plan.length)}</span></div>
         <div className="plan-list">
           {plan.map((step, index) => (
-            <button key={step.id} className={step.done ? 'done' : ''} onClick={() => navigate(step.to)} aria-label={`${step.title}${step.done ? '，今天已完成' : ''}`}>
+            <button key={step.id} className={step.done ? 'done' : ''} onClick={() => navigate(step.to)} aria-label={step.done ? m.dashboard.stepDone(step.title) : step.title}>
               <span className="plan-number">{String(index + 1).padStart(2, '0')}</span>
               <span className="plan-icon">{step.done ? <Check size={20} /> : <step.icon size={20} />}</span>
               <span className="plan-copy"><strong>{step.title}</strong><small>{step.detail}</small></span>
-              {step.done ? <span className="plan-done">今天已完成</span> : <ArrowRight size={18} />}
+              {step.done ? <span className="plan-done">{m.dashboard.doneToday}</span> : <ArrowRight size={18} />}
             </button>
           ))}
         </div>

@@ -31,6 +31,14 @@ npm run lint
 npm run build
 ```
 
+## 界面语言
+
+设置 → 通用里可选「跟随系统」「中文」「English」，选择保存在当前浏览器（`motiflab-language`）。跟随系统时，浏览器语言是中文显示中文，其他显示英文。
+
+网址可以指定语言，优先于已保存的选择，但不会改掉它：`…/motiflab/?lang=en#/library`、`…/motiflab/?lang=zh#/library`（写在路由里的 `#/library?lang=en` 也有效）。其他值忽略。
+
+界面文字在 `src/i18n/zh.ts` 与 `en.ts`，报错在 `errors.zh.ts` 与 `errors.en.ts`，两份的词条必须一致（有测试）。写进曲库的固定中文值在 `src/data/stored.ts`，不随界面语言变化；英文界面怎样显示它们由 `src/i18n/display.ts` 决定。
+
 ## 技术结构
 
 - React、TypeScript、Vite

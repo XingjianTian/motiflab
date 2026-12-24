@@ -1,4 +1,5 @@
 import { useSettings } from '../hooks/useSettings'
+import { useMessages } from '../i18n'
 import './InstrumentStage.css'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
@@ -706,6 +707,7 @@ export function InstrumentStage({
   const [low, high] = range
   const backdrop = dark ? '#1f2023' : device === 'piano' ? '#f7f5ef' : palette.ivory
 
+  const m = useMessages()
   const fallbackKeys = useMemo(() => {
     if (device === 'piano') {
       return Array.from(
@@ -725,22 +727,22 @@ export function InstrumentStage({
       role="group"
       aria-label={
         device === 'piano'
-          ? `钢琴键盘，${high - low + 1} 键，${noteName(low)} 到 ${noteName(high)}`
-          : 'C16 打击垫，4 × 4 共 16 个'
+          ? m.stage.pianoLabel(high - low + 1, noteName(low), noteName(high))
+          : m.stage.padLabel
       }
     >
       <div className="instrument-stage__hud">
         <span className="instrument-stage__badge">
-          {device === 'piano' ? `钢琴 ${high - low + 1} 键 · ${noteName(low)}–${noteName(high)}` : 'C16 打击垫'}
+          {device === 'piano' ? m.stage.pianoBadge(high - low + 1, noteName(low), noteName(high)) : m.stage.padBadge}
         </span>
         <span className="instrument-stage__legend">
           <span>
             <span className="instrument-stage__dot instrument-stage__dot--active" />
-            正在发声
+            {m.stage.sounding}
           </span>
           <span>
             <span className="instrument-stage__dot instrument-stage__dot--target" />
-            下一个
+            {m.stage.upNext}
           </span>
         </span>
       </div>
@@ -812,7 +814,7 @@ export function InstrumentStage({
       </div>
 
       <p className="instrument-stage__hint">
-        拖动调整视角 · 点击乐器试听
+        {m.stage.hint}
       </p>
 
       <div className="instrument-stage__fallback">
@@ -832,7 +834,7 @@ export function InstrumentStage({
                 key={midi}
                 type="button"
                 className={classes}
-                aria-label={device === 'c16' ? `打击垫 ${midi - c16Base + 1}（${noteName(midi)}）` : `琴键 ${noteName(midi)}`}
+                aria-label={device === 'c16' ? m.stage.pad(midi - c16Base + 1, noteName(midi)) : m.stage.key(noteName(midi))}
                 aria-pressed={active.has(midi)}
                 onClick={() => onNote?.(midi)}
               >

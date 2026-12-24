@@ -2,7 +2,10 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Clock3, KeyboardMusic, ListMusic, Music2, Play, Search, Star, X } from 'lucide-react'
 import { useStudio } from '../context/StudioContext'
-import { matchesQuery, sourceKind, sourceLabels } from '../lib/libraryQuery'
+import { useMessages } from '../i18n'
+import { keyText, playlistName, songArtist, songTitle } from '../i18n/display'
+import { Rich } from '../i18n/Rich'
+import { matchesQuery, sourceKind } from '../lib/libraryQuery'
 import { recentSongIds } from '../lib/sessions'
 import type { Song } from '../types'
 
@@ -27,6 +30,7 @@ export function SongPicker(props: Props) {
 }
 
 function PickerDialog({ currentSongId, onClose, onPick }: Props) {
+  const m = useMessages()
   const { songs, sessions, progress, favorites, playlists, findSong, isBuiltIn } = useStudio()
   const [query, setQuery] = useState('')
   const [active, setActive] = useState(0)
@@ -38,31 +42,31 @@ function PickerDialog({ currentSongId, onClose, onPick }: Props) {
   const groups = useMemo(() => {
     const result: { title: string; icon: ReactNode; items: Item[] }[] = []
     if (query.trim()) {
-      const found = songs.filter((song) => matchesQuery(song, query))
-      result.push({ title: found.length ? `找到 ${found.length} 首` : '没有匹配的曲目', icon: <Search size={13} />, items: found.map((song) => ({ kind: 'song', key: `q-${song.id}`, song })) })
+      const found = songs.filter((song) => matchesQuery(song, query, m))
+      result.push({ title: found.length ? m.picker.found(found.length) : m.picker.none, icon: <Search size={13} />, items: found.map((song) => ({ kind: 'song', key: `q-${song.id}`, song })) })
       return result
     }
-    if (currentSongId) result.push({ title: '不选曲目', icon: <KeyboardMusic size={13} />, items: [{ kind: 'free', key: 'free' }] })
+    if (currentSongId) result.push({ title: m.picker.noSong, icon: <KeyboardMusic size={13} />, items: [{ kind: 'free', key: 'free' }] })
     const recentIds = Array.from(new Set([progress.lastSongId, ...recentSongIds(sessions, 6)].filter((id): id is string => Boolean(id))))
     const recent = recentIds.map((id) => findSong(id)).filter((song): song is Song => Boolean(song)).slice(0, 5)
-    if (recent.length) result.push({ title: '最近练习', icon: <Clock3 size={13} />, items: recent.map((song) => ({ kind: 'song', key: `r-${song.id}`, song })) })
+    if (recent.length) result.push({ title: m.picker.recent, icon: <Clock3 size={13} />, items: recent.map((song) => ({ kind: 'song', key: `r-${song.id}`, song })) })
     const favored = favorites.map((id) => findSong(id)).filter((song): song is Song => Boolean(song))
-    if (favored.length) result.push({ title: '收藏', icon: <Star size={13} />, items: favored.map((song) => ({ kind: 'song', key: `f-${song.id}`, song })) })
+    if (favored.length) result.push({ title: m.picker.favorites, icon: <Star size={13} />, items: favored.map((song) => ({ kind: 'song', key: `f-${song.id}`, song })) })
     playlists.forEach((playlist) => {
       const members = playlist.songIds.map((id) => findSong(id)).filter((song): song is Song => Boolean(song))
       if (!members.length) return
       result.push({
-        title: playlist.name,
+        title: playlistName(m, playlist.name),
         icon: <ListMusic size={13} />,
         items: [
-          { kind: 'playlist', key: `p-${playlist.id}`, playlistId: playlist.id, name: playlist.name, firstSongId: members[0].id },
+          { kind: 'playlist', key: `p-${playlist.id}`, playlistId: playlist.id, name: playlistName(m, playlist.name), firstSongId: members[0].id },
           ...members.map((song): Item => ({ kind: 'song', key: `p-${playlist.id}-${song.id}`, song, playlistId: playlist.id })),
         ],
       })
     })
-    result.push({ title: '全部曲目', icon: <Music2 size={13} />, items: songs.map((song) => ({ kind: 'song', key: `a-${song.id}`, song })) })
+    result.push({ title: m.picker.all, icon: <Music2 size={13} />, items: songs.map((song) => ({ kind: 'song', key: `a-${song.id}`, song })) })
     return result
-  }, [query, songs, sessions, progress.lastSongId, favorites, playlists, findSong, currentSongId])
+  }, [query, songs, sessions, progress.lastSongId, favorites, playlists, findSong, currentSongId, m])
 
   const flat = useMemo(() => groups.flatMap((group) => group.items), [groups])
   useEffect(() => {
@@ -79,14 +83,14 @@ function PickerDialog({ currentSongId, onClose, onPick }: Props) {
   const offsets = groups.map((_, groupIndex) => groups.slice(0, groupIndex).reduce((sum, group) => sum + group.items.length, 0))
   return (
     <div className="picker-layer" onPointerDown={(event) => { if (event.target === event.currentTarget) onClose() }}>
-      <div className="song-picker" role="dialog" aria-modal="true" aria-label="选择练习曲目">
+      <div className="song-picker" role="dialog" aria-modal="true" aria-label={m.picker.label}>
         <div className="picker-search">
           <Search size={17} />
           <input
             ref={inputRef}
             value={query}
-            placeholder="搜索曲名、艺术家、标签或调性"
-            aria-label="搜索曲目"
+            placeholder={m.picker.placeholder}
+            aria-label={m.picker.search}
             aria-controls="song-picker-list"
             onChange={(event) => { setQuery(event.target.value); setActive(0) }}
             onKeyDown={(event) => {
@@ -96,11 +100,11 @@ function PickerDialog({ currentSongId, onClose, onPick }: Props) {
               else if (event.key === 'Escape') { event.preventDefault(); onClose() }
             }}
           />
-          <button className="icon-button" onClick={onClose} aria-label="关闭曲目选择"><X size={16} /></button>
+          <button className="icon-button" onClick={onClose} aria-label={m.picker.close}><X size={16} /></button>
         </div>
-        <div className="picker-list" id="song-picker-list" ref={listRef} role="listbox" aria-label="曲目">
+        <div className="picker-list" id="song-picker-list" ref={listRef} role="listbox" aria-label={m.picker.list}>
           {groups.map((group, groupIndex) => (
-            <div className="picker-group" key={group.title} role="group" aria-label={group.title}>
+            <div className="picker-group" key={`${groupIndex}-${group.title}`} role="group" aria-label={group.title}>
               <p className="picker-group-title">{group.icon}{group.title}</p>
               {group.items.map((item, itemIndex) => {
                 const index = offsets[groupIndex] + itemIndex
@@ -114,25 +118,25 @@ function PickerDialog({ currentSongId, onClose, onPick }: Props) {
                   onClick: () => choose(item),
                 }
                 if (item.kind === 'free') {
-                  return <button key={item.key} {...common}><KeyboardMusic size={16} /><span><strong>自由弹奏</strong><small>不跟谱，琴键全宽，显示和弦名</small></span></button>
+                  return <button key={item.key} {...common}><KeyboardMusic size={16} /><span><strong>{m.common.freePlay}</strong><small>{m.picker.freeHint}</small></span></button>
                 }
                 if (item.kind === 'playlist') {
-                  return <button key={item.key} {...common}><Play size={15} fill="currentColor" /><span><strong>按顺序练整个歌单</strong><small>{item.name} · 从第一首开始</small></span></button>
+                  return <button key={item.key} {...common}><Play size={15} fill="currentColor" /><span><strong>{m.picker.wholePlaylist}</strong><small>{m.picker.fromFirst(item.name)}</small></span></button>
                 }
                 const { song } = item
                 return (
                   <button key={item.key} {...common} aria-current={song.id === currentSongId ? 'true' : undefined}>
                     <Music2 size={16} />
-                    <span><strong>{song.title}</strong><small>{song.artist} · {song.key} · {song.bpm} BPM</small></span>
-                    <em>{isBuiltIn(song) ? sourceLabels.builtin : sourceLabels[sourceKind(song, new Set())]}</em>
-                    {song.id === currentSongId && <i>当前</i>}
+                    <span><strong>{songTitle(m, song)}</strong><small>{songArtist(m, song)} · {keyText(m, song.key)} · {song.bpm} BPM</small></span>
+                    <em>{isBuiltIn(song) ? m.sources.builtin : m.sources[sourceKind(song, new Set())]}</em>
+                    {song.id === currentSongId && <i>{m.common.current}</i>}
                   </button>
                 )
               })}
             </div>
           ))}
         </div>
-        <p className="picker-foot"><kbd>↑</kbd><kbd>↓</kbd> 选择 · <kbd>Enter</kbd> 打开 · <kbd>Esc</kbd> 关闭 · <kbd>⌘K</kbd> 随时打开</p>
+        <p className="picker-foot"><Rich text={m.picker.foot} /></p>
       </div>
     </div>
   )

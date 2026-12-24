@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { errorDetail, tx } from '../i18n'
+import { songTitle } from '../i18n/display'
 import { leadsheetApiUrl } from '../hooks/useLeadsheetBridge'
-import { JobsContext, type ClientJob } from '../hooks/useJobs'
+import { JobsContext, jobErrorText, type ClientJob } from '../hooks/useJobs'
 import { useToast } from '../hooks/useToast'
 import { leadsheetToSong, type LeadsheetDocument } from '../lib/leadsheet'
+import { errorFromBody, CodedError, type ErrorBody } from '../lib/codedError.ts'
 import { storageLabel } from '../lib/library'
 import { practicePath } from '../lib/progress'
 import { useStudio } from './StudioContext'
@@ -56,7 +59,8 @@ export function JobsProvider({ children }: { children: ReactNode }) {
       const { saveSong: save, libraryStorage: storage, notify: toast, navigate: go, findSong: find } = context.current
       if (job.stage === 'failed') {
         const last = job.error?.trim().split('\n').at(-1) ?? ''
-        toast({ tone: 'error', message: `生成失败：${job.title}`, detail: /IndexError|out of bounds|no beats/i.test(last) ? '没能从这段音频里识别出节拍或旋律，换一段完整的歌曲再试。' : last, duration: 15000 })
+        const noBeats = /IndexError|out of bounds|no beats/i.test(last)
+        toast({ tone: 'error', message: tx((m) => m.jobs.failedFor(job.title)), detail: tx((m) => (noBeats ? m.jobs.noBeats : jobErrorText(m, job))), duration: 15000 })
         return
       }
       // already in the library (saved by another tab or an earlier visit): nothing to do
@@ -64,21 +68,21 @@ export function JobsProvider({ children }: { children: ReactNode }) {
       void (async () => {
         try {
           const response = await fetch(`${leadsheetApiUrl}items/${encodeURIComponent(job.documentId!)}`)
-          const document = await response.json() as LeadsheetDocument & { error?: string }
-          if (!response.ok) throw new Error(document.error || '读取谱子失败。')
+          const document = await response.json() as LeadsheetDocument & ErrorBody
+          if (!response.ok) throw errorFromBody(document, 'scoreRead')
           const saved = await save(leadsheetToSong(document, leadsheetApiUrl, titles.current.get(job.id) ?? job.title))
           setJobs((current) => current.map((item) => (item.id === job.id ? { ...item, songId: saved.id } : item)))
           toast({
-            message: `钢琴谱已生成并存入曲库：${saved.title}`,
-            detail: `保存在 ${storageLabel(storage)}`,
+            message: tx((m) => m.jobs.generatedAndSaved(songTitle(m, saved))),
+            detail: tx((m) => m.common.savedIn(storageLabel(storage, m))),
             duration: 15000,
             actions: [
-              { label: '去练习', onClick: () => go(practicePath(saved.id)) },
-              { label: '在曲库中查看', onClick: () => go(`/library?song=${encodeURIComponent(saved.id)}`) },
+              { label: tx((m) => m.common.practiceIt), onClick: () => go(practicePath(saved.id)) },
+              { label: tx((m) => m.common.viewInLibrary), onClick: () => go(`/library?song=${encodeURIComponent(saved.id)}`) },
             ],
           })
         } catch (error) {
-          toast({ tone: 'error', message: '保存生成的谱子失败', detail: error instanceof Error ? error.message : undefined })
+          toast({ tone: 'error', message: tx((m) => m.jobs.saveFailed), detail: errorDetail(error) })
         }
       })()
     })
@@ -95,8 +99,9 @@ export function JobsProvider({ children }: { children: ReactNode }) {
       },
       body: file,
     })
-    const result = await response.json() as { job?: ClientJob; error?: string }
-    if (!response.ok || !result.job) throw new Error(result.error || '无法开始生成。')
+    const result = await response.json() as { job?: ClientJob } & ErrorBody
+    if (!response.ok) throw errorFromBody(result, 'startFailed')
+    if (!result.job) throw new CodedError('startFailed')
     titles.current.set(result.job.id, title.trim() || result.job.title)
     setJobs((current) => [result.job!, ...current])
     return result.job.id

@@ -1,12 +1,14 @@
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { X } from 'lucide-react'
-import { SHORTCUTS } from '../lib/shortcuts'
+import { useMessages } from '../i18n'
+import { shortcuts } from '../lib/shortcuts'
 
 export function ShortcutList() {
+  const m = useMessages()
   return (
     <div className="shortcut-list">
-      {SHORTCUTS.map((group) => (
+      {shortcuts(m).map((group) => (
         <section key={group.group}>
           <h3>{group.group}</h3>
           <dl>{group.items.map(([keys, action]) => <div key={keys}><dt><kbd>{keys}</kbd></dt><dd>{action}</dd></div>)}</dl>
@@ -18,6 +20,7 @@ export function ShortcutList() {
 
 /** Press ? anywhere (outside text fields) to see every shortcut. */
 export function ShortcutsOverlay() {
+  const m = useMessages()
   const [open, setOpen] = useState(false)
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -35,7 +38,7 @@ export function ShortcutsOverlay() {
   return createPortal(
     <div className="modal-layer" onPointerDown={(event) => { if (event.target === event.currentTarget) setOpen(false) }}>
       <div className="shortcuts-dialog" role="dialog" aria-modal="true" aria-labelledby="shortcuts-title">
-        <header><h2 id="shortcuts-title">快捷键</h2><button className="icon-button" onClick={() => setOpen(false)} aria-label="关闭快捷键表"><X size={16} /></button></header>
+        <header><h2 id="shortcuts-title">{m.shortcuts.title}</h2><button className="icon-button" onClick={() => setOpen(false)} aria-label={m.shortcuts.close}><X size={16} /></button></header>
         <ShortcutList />
       </div>
     </div>,

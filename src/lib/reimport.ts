@@ -1,4 +1,5 @@
 import type { Song } from '../types'
+import { versionTitle } from '../data/stored'
 
 /** Fields the owner may have edited in the library; a re-import keeps them. */
 const OWNER_FIELDS = ['title', 'artist', 'tags', 'difficulty', 'notes', 'addedAt'] as const
@@ -16,17 +17,8 @@ export function overwriteKeepingMetadata(existing: Song, fresh: Song): Song {
 export function asNewVersion(fresh: Song, existingIds: string[]): Song {
   let version = 2
   while (existingIds.includes(`${fresh.id}-v${version}`)) version += 1
-  return { ...fresh, id: `${fresh.id}-v${version}`, title: `${fresh.title}（版本 ${version}）` }
+  return { ...fresh, id: `${fresh.id}-v${version}`, title: versionTitle(fresh.title, version) }
 }
 
-/** Display name of the stages of a generation job. */
-export const stageLabels: Record<string, string> = {
-  queued: '排队中',
-  separating: '分离人声',
-  transcribing: '扒谱',
-  quantizing: '量化',
-  engraving: '排版',
-  done: '完成',
-  failed: '失败',
-}
+/** Stages of a generation job; their names are in the interface texts (`jobs.stages`). */
 export const STAGE_ORDER = ['separating', 'transcribing', 'quantizing', 'engraving'] as const

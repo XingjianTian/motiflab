@@ -11,9 +11,9 @@ describe('theory', () => {
   })
 
   it('names the degree of a chord in a key', () => {
-    expect(degreeOf(7, 'G7', { tonic: 0, mode: 'major' })).toMatchObject({ roman: 'V', diatonic: true, function: '属' })
+    expect(degreeOf(7, 'G7', { tonic: 0, mode: 'major' })).toMatchObject({ roman: 'V', diatonic: true, function: 'dominant' })
     expect(degreeOf(9, 'Am', { tonic: 0, mode: 'major' })).toMatchObject({ roman: 'vi', diatonic: true })
-    expect(degreeOf(10, 'B♭', { tonic: 0, mode: 'major' })).toMatchObject({ roman: '♭VII', diatonic: false, function: '调外' })
+    expect(degreeOf(10, 'B♭', { tonic: 0, mode: 'major' })).toMatchObject({ roman: '♭VII', diatonic: false, function: 'outside' })
     expect(degreeOf(2, 'D', { tonic: 0, mode: 'major' })).toMatchObject({ roman: 'II', diatonic: false })
   })
 
@@ -40,11 +40,11 @@ describe('theory', () => {
     let seed = 0
     const random = () => { seed = (seed * 9301 + 49297) % 233280; return seed / 233280 }
     const interval = intervalQuestion([3, 4, 7], random)
-    expect(interval.options).toEqual(['小三度', '大三度', '纯五度'])
+    expect(interval.options).toEqual([3, 4, 7])
     expect(interval.options).toContain(interval.answer)
-    expect(interval.notes[1] - interval.notes[0]).toBe([3, 4, 7][interval.options.indexOf(interval.answer)])
+    expect(interval.notes[1] - interval.notes[0]).toBe(interval.answer)
     const chord = chordQuestion(['major', 'minor'], random)
-    expect(['大三', '小三']).toContain(chord.answer)
+    expect(['major', 'minor']).toContain(chord.answer)
     expect(chord.notes).toHaveLength(3)
   })
 })

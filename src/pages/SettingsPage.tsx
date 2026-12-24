@@ -6,21 +6,19 @@ import { Segmented } from '../components/ui/Segmented'
 import { Select } from '../components/ui/Select'
 import { Switch } from '../components/ui/Switch'
 import { useStudio } from '../context/StudioContext'
+import { errorDetail, setLanguageChoice, show, tx, useLanguage, useMessages } from '../i18n'
+import { LANGUAGE_NAMES } from '../i18n/language'
+import { Rich } from '../i18n/Rich'
 import { useSettings } from '../hooks/useSettings'
 import { useToast } from '../hooks/useToast'
 import { playClick } from '../lib/audio'
 import { exportLibraryFile, importLibraryFile, libraryAction, storageLabel } from '../lib/library'
-import { ADVANCE_CHOICES, ADVANCE_LABELS, ADVANCE_TITLES } from '../lib/ribbonLayout'
+import { ADVANCE_CHOICES } from '../lib/ribbonLayout'
 
-const sections = [
-  { id: 'general', label: '通用' },
-  { id: 'sound', label: '声音' },
-  { id: 'library', label: '曲库' },
-  { id: 'appearance', label: '外观' },
-  { id: 'shortcuts', label: '快捷键' },
-]
+const sections = ['general', 'sound', 'library', 'appearance', 'shortcuts'] as const
 
 export function SettingsPage() {
+  const m = useMessages()
   const location = useLocation()
   useEffect(() => {
     const id = location.hash.replace('#', '')
@@ -29,17 +27,17 @@ export function SettingsPage() {
 
   return (
     <div className="settings-page page-enter">
-      <header className="page-title-row"><div><h1>设置</h1><p className="page-subtitle">偏好保存在这个浏览器里；曲库数据保存在曲库文件夹。MIDI 和乐器配置在「设备」页。</p></div></header>
+      <header className="page-title-row"><div><h1>{m.settings.title}</h1><p className="page-subtitle">{m.settings.subtitle}</p></div></header>
       <div className="settings-layout">
-        <nav className="settings-nav" aria-label="设置分组">
-          {sections.map((section) => <a key={section.id} href={`#/settings#${section.id}`} onClick={(event) => { event.preventDefault(); document.getElementById(`settings-${section.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }}>{section.label}</a>)}
+        <nav className="settings-nav" aria-label={m.settings.groups}>
+          {sections.map((id) => <a key={id} href={`#/settings#${id}`} onClick={(event) => { event.preventDefault(); document.getElementById(`settings-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }}>{m.settings.sections[id]}</a>)}
         </nav>
         <div className="settings-sections">
           <GeneralSection />
           <SoundSection />
           <LibrarySection />
           <AppearanceSection />
-          <section className="settings-section" id="settings-shortcuts"><h2>快捷键</h2><p className="settings-hint">任何页面按 <kbd>?</kbd> 都能看到这张表。</p><ShortcutList /></section>
+          <section className="settings-section" id="settings-shortcuts"><h2>{m.settings.sections.shortcuts}</h2><p className="settings-hint"><Rich text={m.settings.shortcutsHint} /></p><ShortcutList /></section>
         </div>
       </div>
     </div>
@@ -47,109 +45,119 @@ export function SettingsPage() {
 }
 
 function GeneralSection() {
+  const m = useMessages()
+  const language = useLanguage()
   const { settings, updateSettings } = useSettings()
   return (
     <section className="settings-section" id="settings-general">
-      <h2>通用</h2>
+      <h2>{m.settings.sections.general}</h2>
       <div className="settings-grid">
-        <Select label="打开应用时进入" value={settings.startPage} onChange={(event) => updateSettings({ startPage: event.target.value as typeof settings.startPage })}>
-          <option value="/">首页</option><option value="/practice">练习（自由弹奏）</option><option value="/library">曲库</option>
+        <div className="settings-field"><span className="select-label">{m.settings.language}</span>
+          <Segmented label={m.settings.language} value={language.url ?? language.choice} onChange={setLanguageChoice}
+            options={[{ value: 'system', label: m.settings.languageSystem }, { value: 'zh', label: LANGUAGE_NAMES.zh }, { value: 'en', label: LANGUAGE_NAMES.en }]} />
+          {language.url && <p className="settings-hint">{m.settings.languageFromLink}</p>}
+        </div>
+        <Select label={m.settings.startPage} value={settings.startPage} onChange={(event) => updateSettings({ startPage: event.target.value as typeof settings.startPage })}>
+          <option value="/">{m.nav.home}</option><option value="/practice">{m.settings.startPractice}</option><option value="/library">{m.nav.library}</option>
         </Select>
-        <div className="settings-field"><span className="select-label">新曲目默认节奏</span>
-          <Segmented label="新曲目默认节奏" value={settings.defaultRhythm} onChange={(value) => updateSettings({ defaultRhythm: value })}
-            options={[{ value: 'wait', label: '等我弹' }, { value: 'rhythm', label: '跟节拍' }, { value: 'step', label: '一步一步' }]} />
+        <div className="settings-field"><span className="select-label">{m.settings.defaultRhythm}</span>
+          <Segmented label={m.settings.defaultRhythm} value={settings.defaultRhythm} onChange={(value) => updateSettings({ defaultRhythm: value })}
+            options={[{ value: 'wait', label: m.common.waitForMe }, { value: 'rhythm', label: m.common.inTime }, { value: 'step', label: m.common.stepByStep }]} />
         </div>
-        <div className="settings-field"><span className="select-label">谱面推进</span>
-          <Segmented label="谱面推进" value={settings.scoreAdvance} onChange={(value) => updateSettings({ scoreAdvance: value })}
-            options={ADVANCE_CHOICES.map((value) => ({ value, label: ADVANCE_LABELS[value], title: ADVANCE_TITLES[value] }))} />
-          <p className="settings-hint">自动：等我弹、一步一步时翻页，听示范、跟节拍时匀速滚动。两行模式会从键盘区借一些高度。</p>
+        <div className="settings-field"><span className="select-label">{m.common.scoreAdvance}</span>
+          <Segmented label={m.common.scoreAdvance} value={settings.scoreAdvance} onChange={(value) => updateSettings({ scoreAdvance: value })}
+            options={ADVANCE_CHOICES.map((value) => ({ value, label: m.ribbon.advance[value], title: m.ribbon.advanceTitle[value] }))} />
+          <p className="settings-hint">{m.settings.advanceHint}</p>
         </div>
-        <div className="settings-field"><span className="select-label">跟节拍前的预备拍</span>
-          <Segmented label="预备拍" value={settings.countInBars} onChange={(value) => updateSettings({ countInBars: value })}
-            options={[{ value: 0, label: '不要' }, { value: 1, label: '1 小节' }, { value: 2, label: '2 小节' }]} />
+        <div className="settings-field"><span className="select-label">{m.settings.countIn}</span>
+          <Segmented label={m.common.countIn} value={settings.countInBars} onChange={(value) => updateSettings({ countInBars: value })}
+            options={[{ value: 0, label: m.settings.noCountIn }, { value: 1, label: m.common.bars(1) }, { value: 2, label: m.common.bars(2) }]} />
         </div>
         <Switch checked={settings.computerKeyboard} onChange={(value) => updateSettings({ computerKeyboard: value })} icon={<Keyboard size={16} />}
-          label="用电脑键盘弹琴（A–; 白键，W E T Y U O P 黑键，Z / X 换八度）" />
+          label={m.settings.computerKeyboard} />
       </div>
     </section>
   )
 }
 
 function SoundSection() {
+  const m = useMessages()
   const { settings, updateSettings } = useSettings()
   const { volume, setVolume, device } = useStudio()
   return (
     <section className="settings-section" id="settings-sound">
-      <h2>声音</h2>
+      <h2>{m.settings.sections.sound}</h2>
       <div className="settings-grid">
-        <label className="range-field"><span className="select-label"><Volume2 size={15} />网页总音量</span>
+        <label className="range-field"><span className="select-label"><Volume2 size={15} />{m.settings.volume}</span>
           <input type="range" min={0} max={100} value={Math.round(volume * 100)} onChange={(event) => setVolume(Number(event.target.value) / 100)} /><output>{Math.round(volume * 100)}%</output></label>
-        <Switch checked={settings.metronome} onChange={(value) => updateSettings({ metronome: value })} icon={<Timer size={16} />} label="跟节拍时打开节拍器" />
-        <label className="range-field"><span className="select-label">节拍器音量</span>
+        <Switch checked={settings.metronome} onChange={(value) => updateSettings({ metronome: value })} icon={<Timer size={16} />} label={m.settings.metronomeOn} />
+        <label className="range-field"><span className="select-label">{m.common.metronomeVolume}</span>
           <input type="range" min={0} max={100} value={Math.round(settings.metronomeVolume * 100)} onChange={(event) => updateSettings({ metronomeVolume: Number(event.target.value) / 100 })} />
           <output>{Math.round(settings.metronomeVolume * 100)}%</output>
-          <button className="text-button" onClick={() => playClick(true)}>试听</button>
+          <button className="text-button" onClick={() => playClick(true)}>{m.settings.tryIt}</button>
         </label>
-        <p className="settings-hint">延迟补偿在「设备」页按设备测量（当前设备：{device === 'piano' ? '电钢琴' : 'TempoPAD C16'}，{settings.devices[device].latencyMs} 毫秒）。</p>
+        <p className="settings-hint">{m.settings.latency(device === 'piano' ? m.common.piano : 'TempoPAD C16', settings.devices[device].latencyMs)}</p>
       </div>
     </section>
   )
 }
 
 function LibrarySection() {
+  const m = useMessages()
   const { libraryStorage, saveState, songs, playlists, sessions, favorites } = useStudio()
   const { notify } = useToast()
   const fileRef = useRef<HTMLInputElement>(null)
   const act = async (action: 'reveal' | 'backup') => {
     try {
       const result = await libraryAction(action)
-      notify(action === 'reveal' ? { message: '已在 Finder 中打开曲库文件夹', tone: 'info' } : { message: '已备份曲库', detail: result.backup ?? undefined })
-    } catch (error) { notify({ tone: 'error', message: action === 'reveal' ? '打不开文件夹' : '备份失败', detail: error instanceof Error ? error.message : undefined }) }
+      notify(action === 'reveal' ? { message: tx((m) => m.settings.revealed), tone: 'info' } : { message: tx((m) => m.settings.backedUp), detail: result.backup ?? undefined })
+    } catch (error) { notify({ tone: 'error', message: tx((m) => (action === 'reveal' ? m.settings.revealFailed : m.settings.backupFailed)), detail: errorDetail(error) }) }
   }
   const importFile = async (file?: File) => {
     if (!file) return
     try {
       const result = await importLibraryFile(file)
-      notify({ message: `已导入：新增 ${result.songs} 首，更新 ${result.updated} 首，${result.sessions} 条练习记录`, detail: result.backup ? `导入前的曲库已备份到 ${result.backup}` : undefined, duration: 0, actions: [{ label: '刷新页面', onClick: () => window.location.reload() }] })
-    } catch (error) { notify({ tone: 'error', message: '导入失败', detail: error instanceof Error ? error.message : undefined }) }
+      notify({ message: tx((m) => m.settings.imported(result.songs, result.updated, result.sessions)), detail: result.backup ? tx((m) => m.settings.backedUpTo(result.backup!)) : undefined, duration: 0, actions: [{ label: tx((m) => m.common.reloadPage), onClick: () => window.location.reload() }] })
+    } catch (error) { notify({ tone: 'error', message: tx((m) => m.storage.importFailed), detail: errorDetail(error) }) }
   }
   return (
     <section className="settings-section" id="settings-library">
-      <h2>曲库</h2>
+      <h2>{m.settings.sections.library}</h2>
       <dl className="settings-facts">
-        <div><dt>位置</dt><dd title={libraryStorage ?? undefined}>{storageLabel(libraryStorage)}</dd></div>
-        <div><dt>状态</dt><dd>{saveState.pending ? '保存中…' : saveState.error ? <span className="form-error">保存失败：{saveState.error}</span> : saveState.lastSavedAt ? `已保存 · ${new Date(saveState.lastSavedAt).toLocaleTimeString('zh-CN')}` : '没有未保存的改动'}</dd></div>
-        <div><dt>内容</dt><dd>{songs.length} 首曲目 · {playlists.length} 个歌单 · {favorites.length} 个收藏 · {sessions.length} 条练习记录</dd></div>
+        <div><dt>{m.settings.location}</dt><dd title={libraryStorage ?? undefined}>{storageLabel(libraryStorage, m)}</dd></div>
+        <div><dt>{m.settings.status}</dt><dd>{saveState.pending ? m.common.saving : saveState.error ? <span className="form-error">{m.settings.saveFailed(show(m, saveState.error))}</span> : saveState.lastSavedAt ? m.settings.savedAt(new Date(saveState.lastSavedAt).toLocaleTimeString(m.locale)) : m.settings.nothingUnsaved}</dd></div>
+        <div><dt>{m.settings.contents}</dt><dd>{m.settings.counts(songs.length, playlists.length, favorites.length, sessions.length)}</dd></div>
       </dl>
-      <p className="settings-hint">换文件夹：用环境变量 <code>MOTIFLAB_LIBRARY_DIR</code> 启动本地服务（默认是 Google Drive 里的 MusicScore）。</p>
+      <p className="settings-hint">{m.settings.folderBefore}<code>MOTIFLAB_LIBRARY_DIR</code>{m.settings.folderAfter}</p>
       <div className="settings-actions">
-        {saveState.error && saveState.retry && <button className="primary-button" onClick={saveState.retry}><RotateCw size={15} />重试保存</button>}
-        <button className="secondary-button" disabled={libraryStorage === null} onClick={() => void act('reveal')}><FolderOpen size={15} />在 Finder 中打开</button>
-        <button className="secondary-button" disabled={libraryStorage === null} onClick={() => void act('backup')}><Archive size={15} />立即备份</button>
-        <button className="secondary-button" onClick={() => void exportLibraryFile(libraryStorage, { songs: songs.filter((song) => song.source !== 'builtin'), playlists, favorites, sessions })}><Download size={15} />导出曲库 JSON</button>
-        <button className="secondary-button" disabled={libraryStorage === null} onClick={() => fileRef.current?.click()}><Upload size={15} />导入曲库 JSON</button>
+        {saveState.error && saveState.retry && <button className="primary-button" onClick={saveState.retry}><RotateCw size={15} />{m.storage.retrySave}</button>}
+        <button className="secondary-button" disabled={libraryStorage === null} onClick={() => void act('reveal')}><FolderOpen size={15} />{m.storage.openFinder}</button>
+        <button className="secondary-button" disabled={libraryStorage === null} onClick={() => void act('backup')}><Archive size={15} />{m.settings.backupNow}</button>
+        <button className="secondary-button" onClick={() => void exportLibraryFile(libraryStorage, { songs: songs.filter((song) => song.source !== 'builtin'), playlists, favorites, sessions })}><Download size={15} />{m.settings.exportLibrary}</button>
+        <button className="secondary-button" disabled={libraryStorage === null} onClick={() => fileRef.current?.click()}><Upload size={15} />{m.settings.importLibrary}</button>
         <input ref={fileRef} type="file" accept=".json,application/json" hidden onChange={(event) => { void importFile(event.target.files?.[0]); event.target.value = '' }} />
       </div>
-      <p className="settings-hint">导入会合并：同一首曲目以导入的为准，不会删除现有曲目；导入前自动备份到曲库的 .backups 文件夹。</p>
+      <p className="settings-hint">{m.settings.importHint}</p>
     </section>
   )
 }
 
 function AppearanceSection() {
+  const m = useMessages()
   const { settings, updateSettings } = useSettings()
   return (
     <section className="settings-section" id="settings-appearance">
-      <h2>外观</h2>
+      <h2>{m.settings.sections.appearance}</h2>
       <div className="settings-grid">
-        <div className="settings-field"><span className="select-label"><Moon size={15} />主题</span>
-          <Segmented label="主题" value={settings.theme} onChange={(value) => updateSettings({ theme: value })}
-            options={[{ value: 'system', label: '跟随系统' }, { value: 'light', label: '浅色' }, { value: 'dark', label: '深色' }]} />
+        <div className="settings-field"><span className="select-label"><Moon size={15} />{m.settings.theme}</span>
+          <Segmented label={m.settings.theme} value={settings.theme} onChange={(value) => updateSettings({ theme: value })}
+            options={[{ value: 'system', label: m.settings.themeSystem }, { value: 'light', label: m.settings.themeLight }, { value: 'dark', label: m.settings.themeDark }]} />
         </div>
-        <div className="settings-field"><span className="select-label">曲库行距</span>
-          <Segmented label="曲库行距" value={settings.density} onChange={(value) => updateSettings({ density: value })}
-            options={[{ value: 'comfortable', label: '舒适' }, { value: 'compact', label: '紧凑' }]} />
+        <div className="settings-field"><span className="select-label">{m.settings.density}</span>
+          <Segmented label={m.settings.density} value={settings.density} onChange={(value) => updateSettings({ density: value })}
+            options={[{ value: 'comfortable', label: m.settings.comfortable }, { value: 'compact', label: m.settings.compact }]} />
         </div>
-        <Switch checked={settings.groupVersions} onChange={(value) => updateSettings({ groupVersions: value })} label="曲库里把同一首歌的不同版本合并成一行" />
+        <Switch checked={settings.groupVersions} onChange={(value) => updateSettings({ groupVersions: value })} label={m.settings.groupVersions} />
       </div>
     </section>
   )

@@ -4,6 +4,7 @@ import { copyFile, mkdir, readdir, readFile, rename, writeFile } from 'node:fs/p
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { homedir } from 'node:os'
 import { basename, extname, join, resolve } from 'node:path'
+import { CodedError, errorBody } from '../src/lib/codedError.ts'
 
 /*
  * File-backed song library. Imported songs live in one JSON file inside a
@@ -158,7 +159,7 @@ async function readBody(request: IncomingMessage) {
   let size = 0
   for await (const chunk of request) {
     size += Buffer.byteLength(chunk)
-    if (size > MAX_BODY_BYTES) throw new Error('曲目数据过大。')
+    if (size > MAX_BODY_BYTES) throw new CodedError('songTooLarge')
     chunks.push(Buffer.from(chunk))
   }
   return JSON.parse(Buffer.concat(chunks).toString('utf8')) as unknown
@@ -230,7 +231,7 @@ export async function readCloudFile(
     return await fallback(path)
   } catch {
     const detail = lastError instanceof Error ? lastError.message : String(lastError)
-    throw new Error(`曲库文件暂时读不出来（云盘可能还在下载）：${detail}`)
+    throw new CodedError('cloudRead', { detail })
   }
 }
 
@@ -333,7 +334,7 @@ export function createLibraryMiddleware() {
       }
       if (request.method === 'POST' && route === '/api/library/import') {
         const incoming = parseLibraryDocument(JSON.stringify(await readBody(request)))
-        if (!incoming.songs.length && !incoming.playlists.length && !incoming.sessions.length) throw new Error('这个文件里没有曲目、歌单或练习记录。')
+        if (!incoming.songs.length && !incoming.playlists.length && !incoming.sessions.length) throw new CodedError('importEmpty')
         const saved = await backup()
         const added = await mutate(async (document) => {
           const merged = mergeLibraryDocuments(document, incoming)
@@ -345,7 +346,7 @@ export function createLibraryMiddleware() {
       const arrangement = /^\/api\/library\/arrangements\/([^/]+)$/.exec(route)
       if (arrangement && (request.method === 'PUT' || request.method === 'DELETE')) {
         const body = request.method === 'PUT' ? await readBody(request) as { id?: unknown } : null
-        if (body && body.id !== arrangement[1]) throw new Error('编配数据不完整。')
+        if (body && body.id !== arrangement[1]) throw new CodedError('arrangementIncomplete')
         await mutate(async (document) => {
           const others = document.arrangements.filter((item) => item.id !== arrangement[1])
           return { document: { ...document, arrangements: body ? [...others, body as LibraryDocument['arrangements'][number]] : others }, result: null }
@@ -370,7 +371,7 @@ export function createLibraryMiddleware() {
       if (request.method === 'POST' && route === '/api/library/sessions') {
         const body = await readBody(request) as LibraryDocument['sessions'][number]
         if (!body || typeof body.id !== 'string' || typeof body.songId !== 'string' || typeof body.startedAt !== 'string') {
-          throw new Error('练习记录不完整。')
+          throw new CodedError('sessionIncomplete')
         }
         await mutate(async (document) => {
           const sessions = [...document.sessions.filter((item) => item.id !== body.id), body]
@@ -396,7 +397,7 @@ export function createLibraryMiddleware() {
       if (request.method === 'POST' && route === '/api/library/songs') {
         const body = await readBody(request) as StoredSong
         if (!body || typeof body.id !== 'string' || typeof body.title !== 'string' || !Array.isArray(body.steps)) {
-          throw new Error('曲目数据不完整。')
+          throw new CodedError('songIncomplete')
         }
         const song = await attachScoreFiles(body, prefix)
         await mutate(async (document) => {
@@ -439,16 +440,16 @@ export function createLibraryMiddleware() {
         const [folder, name] = [file[1], file[2]]
         const path = join(directory, folder, name)
         if (folder !== basename(folder) || name !== basename(name) || folder.startsWith('.') || !contentTypes[extname(name)] || !existsSync(path)) {
-          throw new Error('找不到这个文件。')
+          throw new CodedError('fileNotFound')
         }
         response.statusCode = 200
         response.setHeader('Content-Type', contentTypes[extname(name)])
         response.end(await readCloudFile(path))
         return
       }
-      sendJson(response, 405, { error: '不支持的请求。' })
+      sendJson(response, 405, errorBody(new CodedError('unsupportedRequest'), 'unsupportedRequest'))
     } catch (error) {
-      sendJson(response, 500, { error: error instanceof Error ? error.message : '曲库读写失败。' })
+      sendJson(response, 500, errorBody(error, 'libraryIo'))
     }
   }
 }

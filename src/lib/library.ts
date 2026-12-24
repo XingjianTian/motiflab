@@ -1,6 +1,9 @@
 import type { PracticeSession, Playlist, Song } from '../types'
 import { sanitizePlaylists } from './playlists'
 import { sanitizeArrangements, type Arrangement } from './arrange'
+import { messages } from '../i18n'
+import type { ErrorCode } from '../i18n/errors.zh.ts'
+import { CodedError, errorFromBody, type ErrorBody } from './codedError.ts'
 
 /** Client for the dev server's file-backed library (server/libraryBridge.ts). */
 const libraryUrl = `${import.meta.env.BASE_URL}api/library`
@@ -14,9 +17,9 @@ export type LibrarySnapshot = {
   arrangements: Arrangement[]
 }
 
-async function readJson<T>(response: Response, fallback: string): Promise<T> {
-  const result = await response.json() as T & { error?: string }
-  if (!response.ok) throw new Error(result.error || fallback)
+async function readJson<T>(response: Response, fallback: ErrorCode): Promise<T> {
+  const result = await response.json() as T & ErrorBody
+  if (!response.ok) throw errorFromBody(result, fallback)
   return result
 }
 
@@ -33,7 +36,9 @@ export function normalizeSnapshot(raw: Partial<LibrarySnapshot> & { storage: str
 }
 
 /** There is no library service at all (static deploy): songs live in this browser. */
-export class LibraryUnavailableError extends Error {}
+export class LibraryUnavailableError extends CodedError {
+  constructor() { super('libraryUnavailable') }
+}
 
 /**
  * Read the library. A missing service throws LibraryUnavailableError; a service
@@ -43,9 +48,11 @@ export class LibraryUnavailableError extends Error {}
 export async function fetchLibrary(fetcher: typeof fetch = fetch): Promise<LibrarySnapshot> {
   const response = await fetcher(libraryUrl, { cache: 'no-store' })
   const isJson = response.headers.get('content-type')?.includes('json')
-  if (!isJson) throw new LibraryUnavailableError('曲库服务不可用。')
-  const body = await response.json() as LibrarySnapshot & { error?: string }
-  if (!response.ok || typeof body.storage !== 'string') throw new Error(`曲库读取失败：${body.error || `HTTP ${response.status}`}`)
+  if (!isJson) throw new LibraryUnavailableError()
+  const body = await response.json() as LibrarySnapshot & ErrorBody
+  if (!response.ok || typeof body.storage !== 'string') {
+    throw body.error ? new CodedError('libraryRead', {}, errorFromBody(body, 'serviceError')) : new CodedError('libraryRead', { detail: `HTTP ${response.status}` })
+  }
   return normalizeSnapshot(body)
 }
 
@@ -67,13 +74,13 @@ export async function saveLibrarySong(song: Song): Promise<Song> {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(song),
   })
-  return readJson<Song>(response, '保存曲目失败。')
+  return readJson<Song>(response, 'saveSong')
 }
 
 /** Remove a song; with `withFiles` its score folder goes to the library's .trash folder. */
 export async function deleteLibrarySong(id: string, withFiles: boolean, keepalive = false) {
   const response = await fetch(`${libraryUrl}/songs/${encodeURIComponent(id)}${withFiles ? '?files=1' : ''}`, { method: 'DELETE', keepalive })
-  return readJson<{ ok: boolean; trashed: string | null }>(response, '删除曲目失败。')
+  return readJson<{ ok: boolean; trashed: string | null }>(response, 'deleteSong')
 }
 
 export async function saveCollections(collections: { playlists?: Playlist[]; favorites?: string[] }) {
@@ -82,7 +89,7 @@ export async function saveCollections(collections: { playlists?: Playlist[]; fav
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(collections),
   })
-  return readJson<{ playlists: Playlist[]; favorites: string[] }>(response, '保存歌单失败。')
+  return readJson<{ playlists: Playlist[]; favorites: string[] }>(response, 'savePlaylists')
 }
 
 export async function saveSession(session: PracticeSession) {
@@ -92,16 +99,16 @@ export async function saveSession(session: PracticeSession) {
     body: JSON.stringify(session),
     keepalive: true,
   })
-  return readJson<PracticeSession>(response, '保存练习记录失败。')
+  return readJson<PracticeSession>(response, 'saveSession')
 }
 
 export async function saveArrangementRemote(arrangement: Arrangement) {
   const response = await fetch(`${libraryUrl}/arrangements/${encodeURIComponent(arrangement.id)}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(arrangement) })
-  return readJson<{ ok: boolean }>(response, '保存编配失败。')
+  return readJson<{ ok: boolean }>(response, 'saveArrangement')
 }
 export async function deleteArrangementRemote(id: string) {
   const response = await fetch(`${libraryUrl}/arrangements/${encodeURIComponent(id)}`, { method: 'DELETE' })
-  return readJson<{ ok: boolean }>(response, '删除编配失败。')
+  return readJson<{ ok: boolean }>(response, 'deleteArrangement')
 }
 
 export type SongFile = { name: string; kind: string; url: string }
@@ -127,15 +134,15 @@ export async function migrateLocalSongs(snapshot: LibrarySnapshot, localSongs: S
 }
 
 /** Where songs are saved, in words: "Google Drive · MusicScore", a folder path, or this browser. */
-export function storageLabel(storage: string | null) {
-  if (storage === null) return '这个浏览器'
+export function storageLabel(storage: string | null, m = messages()) {
+  if (storage === null) return m.common.thisBrowser
   if (storage.includes('/CloudStorage/GoogleDrive-')) return `Google Drive · ${storage.split('/').pop()}`
   return storage
 }
 
 export async function libraryAction(action: 'reveal' | 'backup') {
   const response = await fetch(`${libraryUrl}/${action}`, { method: 'POST' })
-  return readJson<{ ok: boolean; backup?: string | null }>(response, action === 'reveal' ? '打不开曲库文件夹。' : '备份失败。')
+  return readJson<{ ok: boolean; backup?: string | null }>(response, action === 'reveal' ? 'revealFailed' : 'backupFailed')
 }
 
 /** Download the library file (from the server, or built from this browser's data). */
@@ -154,7 +161,7 @@ export async function exportLibraryFile(storage: string | null, local: { songs: 
 
 export async function importLibraryFile(file: File) {
   let parsed: unknown
-  try { parsed = JSON.parse(await file.text()) } catch { throw new Error('这不是有效的 JSON 文件。') }
+  try { parsed = JSON.parse(await file.text()) } catch { throw new CodedError('notJson') }
   const response = await fetch(`${libraryUrl}/import`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(parsed) })
-  return readJson<{ ok: boolean; backup: string | null; songs: number; updated: number; playlists: number; sessions: number }>(response, '导入失败。')
+  return readJson<{ ok: boolean; backup: string | null; songs: number; updated: number; playlists: number; sessions: number }>(response, 'importFailed')
 }

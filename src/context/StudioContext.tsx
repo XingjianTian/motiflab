@@ -1,5 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { builtInIds, builtInSongs } from '../data/songs'
+import { errorText, errorTx, tx, type Text } from '../i18n'
+import { CodedError } from '../lib/codedError.ts'
 import { playTone, preloadPiano, setMasterVolume } from '../lib/audio'
 import { useMidi } from '../hooks/useMidi'
 import { useSettings } from '../hooks/useSettings'
@@ -37,7 +39,7 @@ type StudioContextValue = {
   deleteSong: (song: Song, withFiles: boolean) => () => void
   /** Folder holding the shared library file, or null while songs live in this browser only */
   libraryStorage: string | null
-  libraryError: string
+  libraryError: Text
   /** True while the library service answered with an error (songs are not shown, but not lost) */
   libraryFailed: boolean
   /** Try reading the library again */
@@ -73,7 +75,7 @@ type StudioContextValue = {
 }
 
 export type InputEvent = { id: number; note: number; velocity: number; channel: number; pressed: boolean; source: 'midi' | 'keyboard'; at: number }
-export type SaveState = { pending: number; lastSavedAt: number | null; error: string; retry: (() => void) | null }
+export type SaveState = { pending: number; lastSavedAt: number | null; error: Text; retry: (() => void) | null }
 
 const StudioContext = createContext<StudioContextValue | null>(null)
 
@@ -86,8 +88,6 @@ function readSetting<T>(key: string, fallback: T): T {
 function writeSetting(key: string, value: unknown) {
   try { localStorage.setItem(key, JSON.stringify(value)) } catch { /* storage blocked */ }
 }
-
-const errorText = (error: unknown, fallback: string) => (error instanceof Error ? error.message : fallback)
 
 export function StudioProvider({ children }: { children: ReactNode }) {
   const [device, setDevice] = useState<DeviceKind>(() => readSetting('motiflab-device', 'piano'))
@@ -104,7 +104,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
   const [pendingDeletes, setPendingDeletes] = useState<string[]>([])
   const [libraryStorage, setLibraryStorage] = useState<string | null>(null)
   const [libraryLoaded, setLibraryLoaded] = useState(false)
-  const [libraryError, setLibraryError] = useState('')
+  const [libraryError, setLibraryError] = useState<Text>('')
   const libraryStorageRef = useRef<string | null>(null)
   const deleteTimers = useRef(new Map<string, { timer: number; commit: (keepalive?: boolean) => void }>())
   const [virtualNotes, setVirtualNotes] = useState<number[]>([])
@@ -188,7 +188,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     }, (error: unknown) => {
       setSaveState((current) => ({
         ...current, pending: Math.max(0, current.pending - 1),
-        error: errorText(error, '保存失败。'),
+        error: errorTx(error, 'saveFailed'),
         retry: () => { void trackRef.current(write).catch(() => undefined) },
       }))
       throw error
@@ -231,7 +231,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
         // no library service: keep browser storage
         if (!active || error instanceof LibraryUnavailableError) return
         setLibraryFailed(true)
-        setLibraryError(`${errorText(error, '曲库读取失败。')} 你的曲目没有丢失，曲库只是暂时没读出来。`)
+        setLibraryError(tx((m) => `${errorText(m, error, 'libraryReadPlain')} ${m.library.notLost}`))
       })
       .finally(() => { if (active) setLibraryLoaded(true) })
     return () => { active = false }
@@ -260,9 +260,8 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       setCustomSongs((current) => upsertSong(current, saved))
       return saved
     } catch (error) {
-      const message = errorText(error, '保存曲目失败。')
-      setLibraryError(message)
-      throw new Error(message)
+      setLibraryError(errorTx(error, 'saveSong'))
+      throw error instanceof Error ? error : new CodedError('saveSong')
     }
   }, [track])
 
@@ -270,7 +269,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     if (libraryStorageRef.current === null) return
     track(() => saveCollections(collections))
       .then(() => setLibraryError(''))
-      .catch((error: unknown) => setLibraryError(errorText(error, '保存歌单失败。')))
+      .catch((error: unknown) => setLibraryError(errorTx(error, 'savePlaylists')))
   }, [track])
 
   // functional updates may run twice in StrictMode, so persistence reads the committed value
@@ -295,7 +294,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
   const recordSession = useCallback((session: PracticeSession) => {
     setSessions((current) => appendSession(current, session))
     if (libraryStorageRef.current === null) return
-    track(() => saveSession(session)).catch((error: unknown) => setLibraryError(errorText(error, '保存练习记录失败。')))
+    track(() => saveSession(session)).catch((error: unknown) => setLibraryError(errorTx(error, 'saveSession')))
   }, [track])
 
   const saveProgress = useCallback((songId: string, entry: Omit<SongProgress, 'updatedAt'>) => {
@@ -316,7 +315,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       // the server also drops the song from playlists and favorites
       track(() => deleteLibrarySong(song.id, withFiles, keepalive))
         .then(() => setLibraryError(''))
-        .catch((error: unknown) => setLibraryError(errorText(error, '删除曲目失败。')))
+        .catch((error: unknown) => setLibraryError(errorTx(error, 'deleteSong')))
     }
     const timer = window.setTimeout(() => commit(), UNDO_DELETE_MS)
     deleteTimers.current.set(song.id, { timer, commit })
@@ -336,7 +335,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
   }, [track])
   const deleteArrangement = useCallback((id: string) => {
     setArrangements((current) => current.filter((item) => item.id !== id))
-    if (libraryStorageRef.current !== null) track(() => deleteArrangementRemote(id)).catch((error: unknown) => setLibraryError(errorText(error, '删除编配失败。')))
+    if (libraryStorageRef.current !== null) track(() => deleteArrangementRemote(id)).catch((error: unknown) => setLibraryError(errorTx(error, 'deleteArrangement')))
   }, [track])
 
   const deleteSongs = useCallback((list: Song[], withFiles: boolean) => {

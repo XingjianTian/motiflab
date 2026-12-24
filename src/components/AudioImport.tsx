@@ -1,19 +1,23 @@
 import { useEffect, useMemo, useState } from 'react'
 import { AudioLines, FileAudio, LoaderCircle, Play, Save } from 'lucide-react'
+import { ARTISTS, KEY_TO_CHECK, LEVELS } from '../data/stored'
 import { useStudio } from '../context/StudioContext'
+import { errorTx, show, tx, useMessages, type Text } from '../i18n'
 import { chordStepsFromAnalysis, chordToNotes, type AudioAnalysis } from '../lib/chords'
+import { CodedError, errorFromBody, type ErrorBody } from '../lib/codedError.ts'
 import type { PracticeStep, Song } from '../types'
 
 const analysisUrl = `${import.meta.env.BASE_URL}api/audio-analysis`
-/** "只要和弦": ChordFlask analysis of the chosen audio file, chord proofreading, save. */
+/** Chords only: ChordFlask analysis of the chosen audio file, chord proofreading, save. */
 export function AudioImport({ file, onSave }: { file: File; onSave: (song: Song) => Promise<void> }) {
+  const m = useMessages()
   const [title, setTitle] = useState(file.name.replace(/\.[^.]+$/, ''))
   const [analysis, setAnalysis] = useState<AudioAnalysis | null>(null)
   const [steps, setSteps] = useState<PracticeStep[]>([])
   const [analyzer, setAnalyzer] = useState<'btc' | 'chordino'>('btc')
   const [analyzing, setAnalyzing] = useState(false)
   const [bridgeOnline, setBridgeOnline] = useState<boolean | null>(null)
-  const [error, setError] = useState('')
+  const [error, setError] = useState<Text>('')
   const { playNote } = useStudio()
 
   const checkBridge = async () => {
@@ -52,15 +56,15 @@ export function AudioImport({ file, onSave }: { file: File; onSave: (song: Song)
         },
         body: file,
       })
-      const result = await response.json() as AudioAnalysis & { error?: string }
-      if (!response.ok) throw new Error(result.error || '本地分析失败。')
+      const result = await response.json() as AudioAnalysis & ErrorBody
+      if (!response.ok) throw errorFromBody(result, 'analysisLocal')
       const converted = chordStepsFromAnalysis(result)
-      if (!converted.length) throw new Error('没有识别到可练习的和弦，请换一段音乐或改用手动 MIDI 导入。')
+      if (!converted.length) throw new CodedError('analysisNoChords')
       setAnalysis(result)
       setSteps(converted)
       setBridgeOnline(true)
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : '无法连接本地分析服务。')
+      setError(errorTx(cause, 'analysisOffline'))
     } finally { setAnalyzing(false) }
   }
 
@@ -76,20 +80,20 @@ export function AudioImport({ file, onSave }: { file: File; onSave: (song: Song)
     if (!analysis) return
     const invalidIndex = steps.findIndex((step) => !step.notes.length)
     if (invalidIndex >= 0) {
-      setError(`第 ${invalidIndex + 1} 个和弦无法识别，请修改后再保存。`)
+      setError(tx((m) => m.audio.invalidChord(invalidIndex + 1)))
       return
     }
     try {
       await onSave({
         id: crypto.randomUUID(), title: title.trim() || analysis.fileName,
-        artist: 'ChordFlask 本地分析', key: '调性待校对',
+        artist: ARTISTS.audio, key: KEY_TO_CHECK,
         bpm: Math.round(analysis.bpm ?? 80), meter: analysis.meter,
-        level: '自选曲', source: 'audio', steps,
+        level: LEVELS.own, source: 'audio', steps,
       })
       setAnalysis(null)
       setSteps([])
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : '保存失败。')
+      setError(errorTx(cause, 'saveFailed'))
     }
   }
 
@@ -97,45 +101,45 @@ export function AudioImport({ file, onSave }: { file: File; onSave: (song: Song)
     <div className="audio-import">
       <div className={`integration-status ${bridgeOnline ? 'online' : ''}`}>
         <span className="status-dot" />
-        <div><strong>{bridgeOnline === false ? '本地桥接未连接' : 'ChordFlask 本地分析'}</strong><small>{bridgeOnline === false ? '请通过 npm run dev 启动本地系统，再重新连接。' : '自动生成和弦、BPM 与拍点候选。两套引擎都可能误识别，保存前请对照原曲校对。'}</small></div>
-        {bridgeOnline === false && <button className="text-button" onClick={() => void checkBridge()}>重新连接</button>}
+        <div><strong>{bridgeOnline === false ? m.audio.offline : m.audio.ready}</strong><small>{bridgeOnline === false ? m.audio.offlineHint : m.audio.readyHint}</small></div>
+        {bridgeOnline === false && <button className="text-button" onClick={() => void checkBridge()}>{m.common.reconnect}</button>}
       </div>
 
-      <div className="audio-source-player"><div><FileAudio size={19} /><strong>原音频对照</strong></div><audio src={fileUrl} controls preload="metadata">你的浏览器不支持音频播放。</audio></div>
-      {error && <p className="form-error" role="alert">{error}</p>}
+      <div className="audio-source-player"><div><FileAudio size={19} /><strong>{m.audio.original}</strong></div><audio src={fileUrl} controls preload="metadata">{m.audio.noAudio}</audio></div>
+      {error && <p className="form-error" role="alert">{show(m, error)}</p>}
 
-      <label className="midi-input-select">识别引擎
+      <label className="midi-input-select">{m.audio.engine}
         <select value={analyzer} disabled={analyzing} onChange={(event) => setAnalyzer(event.target.value as 'btc' | 'chordino')}>
-          <option value="btc">BTC · Transformer 和弦候选</option>
-          <option value="chordino">Chordino · 色度和弦候选</option>
+          <option value="btc">{m.audio.btc}</option>
+          <option value="chordino">{m.audio.chordino}</option>
         </select>
       </label>
       {!analysis && <button className="primary-button audio-analyze-button" disabled={analyzing} onClick={() => void analyze()}>
         {analyzing ? <LoaderCircle className="spin" size={18} /> : <AudioLines size={18} />}
-        {analyzing ? '正在本机分析和弦与拍点…' : '开始本地分析'}
+        {analyzing ? m.audio.analyzing : m.audio.analyze}
       </button>}
-      {analyzing && <p className="analysis-note">整首歌曲需要更长时间，请保持此页面打开。原音频不会发送到云端。</p>}
+      {analyzing && <p className="analysis-note">{m.audio.analyzingNote}</p>}
 
       {analysis && (
         <section className="analysis-results">
           <div className="analysis-heading">
-            <div><p className="eyebrow">{analysis.engine} · 候选结果</p><h2>先对照原曲校对，再生成练习。</h2></div>
-            <div className="analysis-metrics"><span><strong>{Math.round(analysis.bpm ?? 80)}</strong>BPM</span><span><strong>{analysis.meter}/4</strong>拍号候选</span><span><strong>{steps.length}</strong>组和弦</span></div>
+            <div><p className="eyebrow">{m.audio.candidates(analysis.engine)}</p><h2>{m.audio.checkFirst}</h2></div>
+            <div className="analysis-metrics"><span><strong>{Math.round(analysis.bpm ?? 80)}</strong>BPM</span><span><strong>{analysis.meter}/4</strong>{m.audio.meterCandidate}</span><span><strong>{steps.length}</strong>{m.audio.chordCount(steps.length)}</span></div>
           </div>
-          <label className="audio-title-field">练习名称<input value={title} onChange={(event) => setTitle(event.target.value)} /></label>
-          <div className="chord-editor" aria-label="校对识别和弦">
+          <label className="audio-title-field">{m.audio.practiceName}<input value={title} onChange={(event) => setTitle(event.target.value)} /></label>
+          <div className="chord-editor" aria-label={m.audio.editor}>
             {steps.map((step, index) => (
               <div className={`chord-editor-row ${step.notes.length ? '' : 'invalid'}`} key={step.id}>
                 <span>{String(index + 1).padStart(2, '0')}</span>
-                <input aria-label={`第 ${index + 1} 个和弦`} value={step.label} onChange={(event) => updateChord(index, event.target.value)} />
-                <small>{step.duration ?? 1} 拍</small>
-                <button className="icon-button" aria-label={`试听第 ${index + 1} 个和弦`} title="试听和弦" disabled={!step.notes.length} onClick={() => step.notes.forEach((note) => playNote(note, Math.min(3, Math.max(0.5, (step.duration ?? 1) * 60 / (analysis.bpm ?? 80)))))}><Play size={15} /></button>
+                <input aria-label={m.audio.chord(index + 1)} value={step.label} onChange={(event) => updateChord(index, event.target.value)} />
+                <small>{m.audio.beats(step.duration ?? 1)}</small>
+                <button className="icon-button" aria-label={m.audio.playChord(index + 1)} title={m.audio.playChordTitle} disabled={!step.notes.length} onClick={() => step.notes.forEach((note) => playNote(note, Math.min(3, Math.max(0.5, (step.duration ?? 1) * 60 / (analysis.bpm ?? 80)))))}><Play size={15} /></button>
               </div>
             ))}
           </div>
           <div className="analysis-actions">
-            <button className="text-button" onClick={() => void analyze()} disabled={analyzing}>重新分析</button>
-            <button className="primary-button" onClick={() => void savePractice()}><Save size={17} />存入曲库</button>
+            <button className="text-button" onClick={() => void analyze()} disabled={analyzing}>{m.audio.again}</button>
+            <button className="primary-button" onClick={() => void savePractice()}><Save size={17} />{m.common.addToLibrary}</button>
           </div>
         </section>
       )}

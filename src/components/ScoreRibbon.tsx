@@ -1,4 +1,6 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type WheelEvent as ReactWheelEvent } from 'react'
+import { useMessages } from '../i18n'
+import { stepLabel } from '../i18n/display'
 import type { LoopRange } from '../lib/loop'
 import type { PracticeStep, ScoreNote } from '../types'
 import {
@@ -34,7 +36,7 @@ type Props = {
   advance?: AdvanceMode
   /** Continuous playback position in beats while a timed run plays, otherwise null */
   playhead?: number | null
-  /** The run is holding at the target (等我弹) */
+  /** The run is holding at the target (wait for me) */
   waiting?: boolean
   /** Step-by-step demo: steps advance on a timer at this tempo, so the view can flow between them */
   flowBpm?: number | null
@@ -218,6 +220,8 @@ type StepProps = {
 }
 
 const RibbonStep = memo(function RibbonStep({ step, index, notes, current, passed, accompaniment, barStart, marker, barMarker, looped, anchor, signature, g, width, onSelect }: StepProps) {
+  const m = useMessages()
+  const shown = stepLabel(m, step.label)
   return (
     <button
       type="button"
@@ -225,8 +229,8 @@ const RibbonStep = memo(function RibbonStep({ step, index, notes, current, passe
       className={`score-step ${width < 52 ? 'narrow' : ''} ${current ? 'current' : ''} ${passed ? 'passed' : ''} ${step.chord ? 'chord-change' : ''} ${accompaniment ? 'accompaniment' : ''} ${looped ? 'looped' : ''} ${anchor ? 'loop-anchor' : ''} ${barStart ? 'bar-start' : ''}`}
       style={{ width }}
       onClick={() => onSelect(index)}
-      title={step.label}
-      aria-label={`第 ${index + 1} 个练习位置，${step.label}`}
+      title={shown}
+      aria-label={m.ribbon.step(index + 1, shown)}
       aria-current={current ? 'step' : undefined}
     >
       {marker !== null && <span className={`bar-number ${barMarker ? 'at-bar' : ''}`}>{marker}</span>}
@@ -240,7 +244,7 @@ const RibbonStep = memo(function RibbonStep({ step, index, notes, current, passe
         </svg>
       </svg>
       <strong>{step.numeral}</strong>
-      <small>{step.label}</small>
+      <small>{shown}</small>
     </button>
   )
 })
@@ -253,9 +257,10 @@ const TURN_MS = 520
 type Glide = { from: number; to: number; t0: number; duration: number }
 
 export function ScoreRibbon({
-  steps, currentIndex, onSelect, compact = false, keyLabel = '1 = C', keyName, meter = 4, score, loop, loopAnchor, onLoopSelect, label = '练习曲谱',
+  steps, currentIndex, onSelect, compact = false, keyLabel = '1 = C', keyName, meter = 4, score, loop, loopAnchor, onLoopSelect, label,
   advance = 'page', playhead = null, waiting = false, flowBpm = null,
 }: Props) {
+  const m = useMessages()
   const viewportRef = useRef<HTMLDivElement>(null)
   const trackRef = useRef<HTMLDivElement>(null)
   const cursorRef = useRef<HTMLDivElement>(null)
@@ -477,7 +482,7 @@ export function ScoreRibbon({
   )
 
   return (
-    <div className={`score-ribbon advance-${mode} ${compact ? 'compact' : ''} ${dragRange ? 'is-dragging' : ''}`} aria-label={label}>
+    <div className={`score-ribbon advance-${mode} ${compact ? 'compact' : ''} ${dragRange ? 'is-dragging' : ''}`} aria-label={label ?? m.ribbon.label}>
       <div className="score-key">
         {mode === 'lines'
           ? [0, 1].map((slot) => (

@@ -1,4 +1,5 @@
 import { useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
+import { useMessages } from '../i18n'
 
 type Props = {
   totalBars: number
@@ -19,6 +20,7 @@ type Props = {
  * shaded, the loop and the current bar marked. Click to jump, drag to loop.
  */
 export function BarMinimap({ totalBars, currentBar, density, vocalRuns, loopBars, onJump, onLoopBars }: Props) {
+  const m = useMessages()
   const trackRef = useRef<HTMLDivElement>(null)
   const drag = useRef<{ from: number; to: number; pointer: number } | null>(null)
   const [preview, setPreview] = useState<[number, number] | null>(null)
@@ -67,17 +69,17 @@ export function BarMinimap({ totalBars, currentBar, density, vocalRuns, loopBars
       ref={trackRef}
       role="slider"
       tabIndex={0}
-      aria-label="全曲小节缩略图：点击跳转，拖动设为循环"
+      aria-label={m.minimap.label}
       aria-valuemin={1}
       aria-valuemax={Math.max(1, totalBars)}
       aria-valuenow={currentBar + 1}
-      aria-valuetext={`第 ${currentBar + 1} 小节，共 ${totalBars} 小节`}
+      aria-valuetext={m.minimap.value(currentBar + 1, totalBars)}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
       onPointerCancel={() => { drag.current = null; setPreview(null) }}
       onKeyDown={onKeyDown}
-      title="点击跳到小节 · 拖动选择循环段"
+      title={m.minimap.title}
     >
       {vocalRuns.map(([first, last]) => (
         <span key={first} className="minimap-vocal" style={{ left: percent(first), width: percent(last - first + 1) }} />
@@ -91,8 +93,9 @@ export function BarMinimap({ totalBars, currentBar, density, vocalRuns, loopBars
   )
 }
 
-/** "第 [12] / 65 小节" with a field to type a bar number. */
+/** "Bar [12] / 65" with a field to type a bar number. */
 export function BarCounter({ currentBar, totalBars, onJump }: { currentBar: number; totalBars: number; onJump: (bar: number) => void }) {
+  const m = useMessages()
   // a typed number belongs to the bar it was typed at; moving on discards it
   const [typed, setTyped] = useState<{ bar: number; text: string } | null>(null)
   const draft = typed && typed.bar === currentBar ? typed.text : null
@@ -103,11 +106,11 @@ export function BarCounter({ currentBar, totalBars, onJump }: { currentBar: numb
     setDraft(null)
   }
   return (
-    <label className="bar-counter" title="输入小节号后回车跳转">
-      第
+    <label className="bar-counter" title={m.minimap.counterTitle}>
+      {m.minimap.counterBefore}
       <input
         inputMode="numeric"
-        aria-label={`跳到小节（共 ${totalBars} 小节）`}
+        aria-label={m.minimap.counterLabel(totalBars)}
         value={draft ?? String(currentBar + 1)}
         onChange={(event) => setDraft(event.target.value.replace(/\D/g, ''))}
         onFocus={(event) => event.target.select()}
@@ -115,7 +118,7 @@ export function BarCounter({ currentBar, totalBars, onJump }: { currentBar: numb
         onKeyDown={(event) => { if (event.key === 'Enter') { commit(); (event.target as HTMLInputElement).blur() } if (event.key === 'Escape') setDraft(null) }}
         style={{ width: `${Math.max(2, String(totalBars).length) + 1.2}ch` }}
       />
-      / {totalBars} 小节
+      {m.minimap.counterAfter(totalBars)}
     </label>
   )
 }

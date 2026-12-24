@@ -1,5 +1,6 @@
 import { lazy, Suspense } from 'react'
 import { HashRouter, Navigate, Route, Routes } from 'react-router-dom'
+import { useMessages } from './i18n'
 import { AppShell } from './components/AppShell'
 import { ToastProvider } from './components/Toaster'
 import { SettingsProvider } from './context/SettingsContext'
@@ -17,13 +18,14 @@ const SettingsPage = lazy(() => import('./pages/SettingsPage').then((module) => 
 const TheoryPage = lazy(() => import('./pages/TheoryPage').then((module) => ({ default: module.TheoryPage })))
 
 export default function App() {
+  const m = useMessages()
   return (
     <HashRouter>
       <SettingsProvider>
       <ToastProvider>
       <StudioProvider>
       <JobsProvider>
-        <Suspense fallback={<div className="route-loading"><span className="brand-glyph"><i /><i /><i /><i /></span><p>正在准备你的音乐工作台</p></div>}>
+        <Suspense fallback={<div className="route-loading"><span className="brand-glyph"><i /><i /><i /><i /></span><p>{m.common.loadingApp}</p></div>}>
         <Routes>
           <Route element={<AppShell />}>
             <Route index element={<DashboardPage />} />

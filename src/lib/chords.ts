@@ -1,4 +1,5 @@
 import type { PracticeStep } from '../types.ts'
+import { CodedError } from './codedError.ts'
 
 export type AudioAnalysis = {
   fileName: string
@@ -40,7 +41,7 @@ export function normalizeBtcLabel(label: string) {
   const [root, quality] = label.split(':')
   if (!quality) return label
   const suffix = btcQualitySuffix[quality]
-  if (suffix === undefined) throw new Error(`无法识别 BTC 和弦 ${label}`)
+  if (suffix === undefined) throw new CodedError('btcChordUnknown', { label })
   return `${root}${suffix}`
 }
 
@@ -48,14 +49,14 @@ export function chordToNotes(symbol: string) {
   const normalized = symbol.trim().replaceAll('♯', '#').replaceAll('♭', 'b')
   const [base, bassSymbol] = normalized.split('/')
   const match = /^([A-Ga-g][#b]?)(.*)$/.exec(base)
-  if (!match) throw new Error(`无法识别和弦 ${symbol}`)
+  if (!match) throw new CodedError('chordUnknown', { symbol })
   const root = pitchClasses[match[1][0].toUpperCase() + match[1].slice(1)]
   const offsets = chordTones[match[2]]
-  if (root === undefined || !offsets) throw new Error(`暂不支持和弦 ${symbol}`)
+  if (root === undefined || !offsets) throw new CodedError('chordUnsupported', { symbol })
   const notes = offsets.map((offset) => 60 + root + offset)
   if (bassSymbol) {
     const bass = pitchClasses[bassSymbol[0].toUpperCase() + bassSymbol.slice(1)]
-    if (bass === undefined) throw new Error(`无法识别低音 ${bassSymbol}`)
+    if (bass === undefined) throw new CodedError('bassUnknown', { symbol: bassSymbol })
     const existing = notes.findIndex((note) => note % 12 === bass)
     if (existing >= 0) notes.splice(existing, 1)
     notes.unshift(48 + bass)

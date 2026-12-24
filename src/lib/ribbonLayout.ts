@@ -10,18 +10,11 @@ export type AdvanceMode = 'page' | 'scroll' | 'lines'
 export type AdvanceChoice = 'auto' | AdvanceMode
 
 export const ADVANCE_CHOICES: readonly AdvanceChoice[] = ['auto', 'page', 'scroll', 'lines']
-export const ADVANCE_LABELS: Record<AdvanceChoice, string> = { auto: '自动', page: '翻页', scroll: '匀速滚动', lines: '两行' }
-export const ADVANCE_TITLES: Record<AdvanceChoice, string> = {
-  auto: '等我弹、一步一步时翻页；听示范、跟节拍时匀速滚动',
-  page: '谱面不动，光标走过 3–4 小节，到三分之二处翻到下一句',
-  scroll: '播放线固定在左侧，谱面随时间匀速流过',
-  lines: '当前一行在上、下一行在下，像读谱一样换行',
-}
 
 /**
- * Mode in effect. 自动 turns pages while you play at your own pace (等我弹,
- * 一步一步) and scrolls smoothly when time drives the score (跟节拍, 听示范).
- * With reduced motion, 自动 always turns pages.
+ * Mode in effect. `auto` turns pages while you play at your own pace (wait,
+ * step) and scrolls smoothly when time drives the score (rhythm, listening).
+ * With reduced motion, `auto` always turns pages.
  */
 export function resolveAdvance(choice: AdvanceChoice, context: { rhythm: 'wait' | 'rhythm' | 'step'; listening: boolean; reducedMotion?: boolean }): AdvanceMode {
   if (choice !== 'auto') return choice

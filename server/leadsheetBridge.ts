@@ -4,6 +4,7 @@ import { existsSync } from 'node:fs'
 import { mkdir, readdir, readFile, rename, stat, writeFile } from 'node:fs/promises'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { basename, extname, join, resolve } from 'node:path'
+import { CodedError, errorBody, type ErrorBody } from '../src/lib/codedError.ts'
 
 /*
  * Local bridge to the song-to-piano pipelines in ../leadsheet-local. Both write
@@ -37,8 +38,7 @@ export type LeadsheetJob = {
   finishedAt?: string
   /** generated document id when done */
   documentId?: string
-  error?: string
-}
+} & ErrorBody
 
 /** Pipeline log line -> stage reached (both scripts print these milestones). */
 export function stageFromLog(line: string): { stage: JobStage; progress: number } | null {
@@ -95,15 +95,15 @@ function run(command: string, args: string[], cwd: string, timeout: number) {
 }
 
 async function readUpload(request: IncomingMessage) {
-  if (Number(request.headers['content-length'] ?? 0) > MAX_UPLOAD_BYTES) throw new Error('音频文件不能超过 150 MB。')
+  if (Number(request.headers['content-length'] ?? 0) > MAX_UPLOAD_BYTES) throw new CodedError('audioTooLarge')
   const chunks: Buffer[] = []
   let size = 0
   for await (const chunk of request) {
     size += Buffer.byteLength(chunk)
-    if (size > MAX_UPLOAD_BYTES) throw new Error('音频文件不能超过 150 MB。')
+    if (size > MAX_UPLOAD_BYTES) throw new CodedError('audioTooLarge')
     chunks.push(Buffer.from(chunk))
   }
-  if (!size) throw new Error('没有收到音频内容。')
+  if (!size) throw new CodedError('audioEmpty')
   return Buffer.concat(chunks)
 }
 
@@ -132,7 +132,7 @@ function runStreaming(command: string, args: string[], cwd: string, timeout: num
     child.on('close', (code) => {
       clearTimeout(timer)
       if (code === 0) resolveRun()
-      else reject(new Error(tail.trim() || `生成进程退出（${code}）。`))
+      else reject(tail.trim() ? new Error(tail.trim()) : new CodedError('pipelineExit', { code: String(code) }))
     })
   })
 }
@@ -157,10 +157,10 @@ export function createLeadsheetMiddleware() {
   /** Store an upload and return the pipeline command for it. */
   const prepare = async (request: IncomingMessage, variant: LeadsheetVariant) => {
     const encodedName = request.headers['x-file-name']
-    if (typeof encodedName !== 'string') throw new Error('缺少音频文件名。')
+    if (typeof encodedName !== 'string') throw new CodedError('audioNameMissing')
     const originalName = basename(decodeURIComponent(encodedName))
     if (!supportedExtensions.has(extname(originalName).toLowerCase())) {
-      throw new Error('支持 MP3、M4A、FLAC、WAV、OGG、MP4 与 WebM。')
+      throw new CodedError('leadsheetFormats')
     }
     const encodedTitle = request.headers['x-title']
     const title = typeof encodedTitle === 'string' && encodedTitle
@@ -177,9 +177,9 @@ export function createLeadsheetMiddleware() {
 
   const readDocument = async (id: string) => {
     // ids are file stems inside the output directory; refuse anything path-like
-    if (!id || id !== basename(id) || id.startsWith('.')) throw new Error('无效的谱子编号。')
+    if (!id || id !== basename(id) || id.startsWith('.')) throw new CodedError('scoreIdInvalid')
     const path = join(outputDirectory, `${id}.json`)
-    if (!existsSync(path)) throw new Error('找不到这份谱子。')
+    if (!existsSync(path)) throw new CodedError('scoreNotFound')
     return JSON.parse(await readFile(path, 'utf8')) as LeadsheetDocument
   }
 
@@ -242,14 +242,14 @@ export function createLeadsheetMiddleware() {
       const jobRoute = /^\/api\/leadsheet\/jobs\/([^/]+)$/.exec(route)
       if (request.method === 'DELETE' && jobRoute) {
         const job = jobs.get(jobRoute[1])
-        if (job && job.stage !== 'done' && job.stage !== 'failed') throw new Error('任务还在进行。')
+        if (job && job.stage !== 'done' && job.stage !== 'failed') throw new CodedError('jobRunning')
         jobs.delete(jobRoute[1])
         sendJson(response, 200, { ok: true })
         return
       }
       if (request.method === 'POST' && route === '/api/leadsheet/jobs') {
         const variant: LeadsheetVariant = request.headers['x-variant'] === 'simple' ? 'simple' : 'piano'
-        if (!variants[variant]) throw new Error('钢琴谱生成环境未安装，请检查 leadsheet-local。')
+        if (!variants[variant]) throw new CodedError('pipelineMissing')
         const plan = await prepare(request, variant)
         const job: LeadsheetJob = {
           id: randomUUID(), variant, title: plan.title, fileName: plan.originalName,
@@ -264,7 +264,8 @@ export function createLeadsheetMiddleware() {
           await readDocument(plan.documentId)
           Object.assign(job, { stage: 'done', progress: 1, documentId: plan.documentId, finishedAt: new Date().toISOString() })
         }).catch((error: unknown) => {
-          Object.assign(job, { stage: 'failed', error: error instanceof Error ? error.message.slice(-600) : '生成失败。', finishedAt: new Date().toISOString() })
+          const failure = errorBody(error, 'generateFailed')
+          Object.assign(job, { stage: 'failed', ...failure, error: failure.error?.slice(-600), finishedAt: new Date().toISOString() })
         })
         sendJson(response, 202, { job })
         return
@@ -273,7 +274,7 @@ export function createLeadsheetMiddleware() {
       if (request.method === 'GET' && file) {
         const document = await readDocument(file[1])
         const allowed = Object.values(document.files).flatMap((entry) => Object.values(entry))
-        if (!allowed.includes(file[2])) throw new Error('找不到这个文件。')
+        if (!allowed.includes(file[2])) throw new CodedError('fileNotFound')
         response.statusCode = 200
         response.setHeader('Content-Type', contentTypes[extname(file[2])] ?? 'application/octet-stream')
         response.end(await readFile(join(outputDirectory, file[2])))
@@ -281,12 +282,12 @@ export function createLeadsheetMiddleware() {
       }
       if (request.method === 'POST' && route === '/api/leadsheet') {
         const variant: LeadsheetVariant = request.headers['x-variant'] === 'simple' ? 'simple' : 'piano'
-        if (!variants[variant]) throw new Error('钢琴谱生成环境未安装，请检查 leadsheet-local。')
+        if (!variants[variant]) throw new CodedError('pipelineMissing')
         const encodedName = request.headers['x-file-name']
-        if (typeof encodedName !== 'string') throw new Error('缺少音频文件名。')
+        if (typeof encodedName !== 'string') throw new CodedError('audioNameMissing')
         const originalName = basename(decodeURIComponent(encodedName))
         if (!supportedExtensions.has(extname(originalName).toLowerCase())) {
-          throw new Error('支持 MP3、M4A、FLAC、WAV、OGG、MP4 与 WebM。')
+          throw new CodedError('leadsheetFormats')
         }
         const encodedTitle = request.headers['x-title']
         const title = typeof encodedTitle === 'string' && encodedTitle
@@ -307,9 +308,9 @@ export function createLeadsheetMiddleware() {
         }
         return
       }
-      sendJson(response, 405, { error: '不支持的请求。' })
+      sendJson(response, 405, errorBody(new CodedError('unsupportedRequest'), 'unsupportedRequest'))
     } catch (error) {
-      sendJson(response, 500, { error: error instanceof Error ? error.message : '钢琴谱生成失败。' })
+      sendJson(response, 500, errorBody(error, 'leadsheetFailed'))
     }
   }
 }

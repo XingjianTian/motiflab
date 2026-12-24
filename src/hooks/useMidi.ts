@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { tx, type Messages, type Text } from '../i18n'
 
 export type MidiStatus =
   | 'idle' // no MIDI access requested yet
@@ -29,22 +30,22 @@ function writeRemembered(value: RememberedInput | null) {
   } catch { /* storage blocked: the choice simply is not remembered */ }
 }
 
-export function midiInputLabel(input: MIDIInput | undefined) {
-  return input?.name || input?.manufacturer || 'MIDI 设备'
+export function midiInputLabel(m: Messages, input: MIDIInput | undefined) {
+  return input?.name || input?.manufacturer || m.midi.device
 }
 
-export function midiStatusText(status: MidiStatus, deviceName: string, hasInputs = false) {
+export function midiStatusText(m: Messages, status: MidiStatus, deviceName: string, hasInputs = false) {
   switch (status) {
     case 'connected': return deviceName
-    case 'connecting': return '连接中…'
-    case 'waiting': return hasInputs ? '选择设备' : '等待设备'
-    case 'unsupported': return '不支持 MIDI'
-    case 'error': return '未授权'
-    default: return '未连接'
+    case 'connecting': return m.midi.connecting
+    case 'waiting': return hasInputs ? m.midi.chooseDevice : m.midi.waiting
+    case 'unsupported': return m.midi.unsupported
+    case 'error': return m.midi.denied
+    default: return m.midi.idle
   }
 }
 
-const UNSUPPORTED_MESSAGE = '当前浏览器不支持 Web MIDI。请用 Chrome 或 Edge 打开，或先用屏幕乐器练习。'
+const UNSUPPORTED_MESSAGE = tx((m) => m.midi.unsupportedMessage)
 
 function findRemembered(inputs: MIDIInput[], remembered: RememberedInput | null) {
   if (!remembered) return undefined
@@ -58,7 +59,7 @@ export function useMidi(onNote: (note: number, velocity: number, pressed: boolea
   const [selectedId, setSelectedIdState] = useState('')
   const [hasAccess, setHasAccess] = useState(false)
   const [phase, setPhase] = useState<'idle' | 'connecting' | 'error'>('idle')
-  const [error, setError] = useState('')
+  const [error, setError] = useState<Text>('')
   /** the browser refused permission (as opposed to another failure) */
   const [denied, setDenied] = useState(false)
   const [remembered, setRemembered] = useState<RememberedInput | null>(readRemembered)
@@ -119,7 +120,7 @@ export function useMidi(onNote: (note: number, velocity: number, pressed: boolea
       setPhase('error')
       const refused = cause instanceof DOMException && (cause.name === 'SecurityError' || cause.name === 'NotAllowedError')
       setDenied(refused)
-      setError(refused ? '浏览器拒绝了 MIDI 权限。' : `无法打开 MIDI：${cause instanceof Error ? cause.message : '未知错误'}`)
+      setError(tx((m) => (refused ? m.midi.refused : m.midi.openFailed(cause instanceof Error ? cause.message : m.midi.unknownError))))
       return null
     }
   }, [supported, refreshInputs])

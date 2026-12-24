@@ -20,7 +20,7 @@ const viewports = [[1440, 900], [1280, 800], [1512, 982], [390, 844]]
 const modes = ['page', 'scroll', 'lines', 'auto']
 
 async function open(width, height, advance, extra = {}) {
-  const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1, reducedMotion: extra.reducedMotion ?? 'no-preference' })
+  const ctx = await browser.newContext({ locale: 'zh-CN', viewport: { width, height }, deviceScaleFactor: 1, reducedMotion: extra.reducedMotion ?? 'no-preference' })
   await ctx.addInitScript(([mode, stage]) => {
     const settings = JSON.parse(localStorage.getItem('motiflab-settings') ?? '{}')
     localStorage.setItem('motiflab-settings', JSON.stringify({ ...settings, scoreAdvance: mode, countInBars: 0 }))
@@ -92,7 +92,7 @@ if (FRAMES) {
     if (ONLY && !ONLY.includes(advance)) continue
     const dir = `${OUT}/frames-${advance}`
     mkdirSync(dir, { recursive: true })
-    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1, recordVideo: { dir: `${OUT}/video-${advance}`, size: { width: 1440, height: 900 } } })
+    const ctx = await browser.newContext({ locale: 'zh-CN', viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1, recordVideo: { dir: `${OUT}/video-${advance}`, size: { width: 1440, height: 900 } } })
     await ctx.addInitScript((mode) => {
       localStorage.setItem('motiflab-settings', JSON.stringify({ ...JSON.parse(localStorage.getItem('motiflab-settings') ?? '{}'), scoreAdvance: mode }))
       localStorage.setItem('motiflab-stage-height', 'auto')

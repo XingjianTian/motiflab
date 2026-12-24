@@ -1,4 +1,5 @@
 import { noteName, type PracticeStep, type ScoreNote, type Song } from '../types'
+import { ARTISTS, C_MAJOR, LEVELS, TAGS } from '../data/stored'
 import { detectChord, jianpuOf } from './chordDetect'
 
 /** One key press of free play: start and end in milliseconds (end missing while held). */
@@ -50,7 +51,7 @@ export function recordingToSong(notes: RecordedNote[], options: { id: string; ti
     }
   })
   return {
-    id: options.id, title: options.title, artist: '自由弹奏录音', key: 'C 大调', jianpuKey: '1 = C', bpm: options.bpm, meter: 4,
-    level: '我的录音', source: 'midi', steps, score, tags: ['录音'],
+    id: options.id, title: options.title, artist: ARTISTS.recording, key: C_MAJOR, jianpuKey: '1 = C', bpm: options.bpm, meter: 4,
+    level: LEVELS.recording, source: 'midi', steps, score, tags: [TAGS.recording],
   }
 }

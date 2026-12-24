@@ -1,8 +1,10 @@
 import { useRef, type KeyboardEvent, type PointerEvent } from 'react'
+import { useMessages } from '../i18n'
 import { STAGE_DEFAULT, STAGE_MAX, STAGE_MIN } from '../hooks/useStageHeight'
 
 /** Drag (or arrow keys) to make the instrument area taller or shorter. Double-click resets. */
 export function StageResizeHandle({ height, onChange }: { height: number; onChange: (height: number) => void }) {
+  const m = useMessages()
   const drag = useRef<{ y: number; height: number } | null>(null)
 
   const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
@@ -36,12 +38,12 @@ export function StageResizeHandle({ height, onChange }: { height: number; onChan
       className="stage-resize-handle"
       role="separator"
       aria-orientation="horizontal"
-      aria-label="调整琴键区高度"
+      aria-label={m.stage.resize}
       aria-valuemin={STAGE_MIN}
       aria-valuemax={STAGE_MAX}
       aria-valuenow={height}
-      aria-valuetext={`琴键区高度 ${height} 像素`}
-      title="拖动调整琴键区高度（方向键也可调整，双击恢复默认）"
+      aria-valuetext={m.stage.resizeValue(height)}
+      title={m.stage.resizeTitle}
       tabIndex={0}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}

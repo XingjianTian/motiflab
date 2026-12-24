@@ -1,4 +1,7 @@
 import type { PracticeSession, Song } from '../types'
+import { SIMPLE_LEVEL_MARK } from '../data/stored'
+import { messages } from '../i18n'
+import { keyText, songArtist, songTitle, tagText } from '../i18n/display'
 import { recentSongIds } from './sessions'
 
 /** Finer source of a song, for filters and labels. */
@@ -8,32 +11,18 @@ export function sourceKind(song: Song, builtInIds?: Set<string>): SourceKind {
   if (builtInIds ? builtInIds.has(song.id) : song.source === 'builtin') return 'builtin'
   if (song.source === 'midi') return 'midi'
   if (song.source === 'audio') return 'audio'
-  if (song.source === 'leadsheet') return song.arrangement === 'simple' || song.level?.includes('柱式') ? 'simple' : 'piano'
+  if (song.source === 'leadsheet') return song.arrangement === 'simple' || song.level?.includes(SIMPLE_LEVEL_MARK) ? 'simple' : 'piano'
   return 'builtin'
 }
 
-export const sourceLabels: Record<SourceKind, string> = {
-  builtin: '内置课程',
-  midi: 'MIDI',
-  audio: '音频和弦',
-  piano: '钢琴扒谱',
-  simple: '简易版',
-}
-
 export type SortKey = 'added' | 'practiced' | 'title' | 'bpm' | 'difficulty'
-export const sortLabels: Record<SortKey, string> = {
-  added: '最近添加',
-  practiced: '最近练习',
-  title: '标题',
-  bpm: '速度',
-  difficulty: '难度',
-}
 
-/** Does the song match a search? Title, artist, tags, key and source all count. */
-export function matchesQuery(song: Song, query: string) {
+/** Does the song match a search? Title, artist, tags, key and source all count, as stored and as shown. */
+export function matchesQuery(song: Song, query: string, m = messages()) {
   const needle = query.trim().toLowerCase()
   if (!needle) return true
-  const haystack = [song.title, song.artist, song.key, song.jianpuKey, ...(song.tags ?? []), sourceLabels[sourceKind(song)]]
+  const haystack = [song.title, song.artist, song.key, song.jianpuKey, ...(song.tags ?? []), m.sources[sourceKind(song)],
+    ...(m.lang === 'zh' ? [] : [songTitle(m, song), songArtist(m, song), keyText(m, song.key), ...(song.tags ?? []).map((tag) => tagText(m, tag))])]
     .filter(Boolean).join(' ').toLowerCase()
   return needle.split(/\s+/).every((word) => haystack.includes(word))
 }
@@ -49,7 +38,7 @@ export function allTags(songs: Song[]) {
  * Sort a song list. `order` is the library order (built-ins first, then
  * imports in the order they were added) and breaks ties.
  */
-export function sortSongs(songs: Song[], key: SortKey, sessions: PracticeSession[]) {
+export function sortSongs(songs: Song[], key: SortKey, sessions: PracticeSession[], m = messages()) {
   const order = new Map(songs.map((song, index) => [song.id, index]))
   const tie = (a: Song, b: Song) => order.get(a.id)! - order.get(b.id)!
   const list = [...songs]
@@ -62,7 +51,7 @@ export function sortSongs(songs: Song[], key: SortKey, sessions: PracticeSession
       return list.sort((a, b) => rank(a) - rank(b) || tie(a, b))
     }
     case 'title':
-      return list.sort((a, b) => a.title.localeCompare(b.title, 'zh') || tie(a, b))
+      return list.sort((a, b) => songTitle(m, a).localeCompare(songTitle(m, b), m.lang) || tie(a, b))
     case 'bpm':
       return list.sort((a, b) => a.bpm - b.bpm || tie(a, b))
     case 'difficulty':
@@ -91,8 +80,8 @@ export function groupVersions(songs: Song[]) {
 }
 
 /** Short label telling versions apart: the source, or the bracketed suffix when sources repeat. */
-export function versionLabel(song: Song, members: Song[], kind: (song: Song) => SourceKind) {
+export function versionLabel(song: Song, members: Song[], kind: (song: Song) => SourceKind, m = messages()) {
   const sameKind = members.filter((member) => kind(member) === kind(song)).length > 1
-  const suffix = /[（(]([^（）()]*)[)）]\s*$/.exec(song.title)?.[1]
-  return sameKind ? suffix ?? '原版' : sourceLabels[kind(song)]
+  const suffix = /[（(]([^（）()]*)[)）]\s*$/.exec(songTitle(m, song))?.[1]
+  return sameKind ? suffix ?? m.library.originalVersion : m.sources[kind(song)]
 }

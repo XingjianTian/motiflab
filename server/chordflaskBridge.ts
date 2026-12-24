@@ -6,6 +6,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import { basename, extname, join, parse, resolve } from 'node:path'
 import { setTimeout as wait } from 'node:timers/promises'
 import { normalizeBtcLabel } from '../src/lib/chords.ts'
+import { CodedError, errorBody } from '../src/lib/codedError.ts'
 
 const MAX_UPLOAD_BYTES = 150 * 1024 * 1024
 const supportedExtensions = new Set(['.mp3', '.mp4', '.webm'])
@@ -31,7 +32,7 @@ async function ensureDocker() {
     await run(dockerCommand, ['info', '--format', '{{.ServerVersion}}'], 10_000)
     return
   } catch {
-    if (process.platform !== 'darwin') throw new Error('Docker 未运行，请先启动 Docker。')
+    if (process.platform !== 'darwin') throw new CodedError('dockerStopped')
     await run('open', ['-a', 'Docker'])
   }
   for (let attempt = 0; attempt < 30; attempt += 1) {
@@ -41,7 +42,7 @@ async function ensureDocker() {
       return
     } catch { /* Docker Desktop is still starting. */ }
   }
-  throw new Error('等待 Docker Desktop 启动超时，请启动后重试。')
+  throw new CodedError('dockerTimeout')
 }
 
 async function ensureContainer(container: string) {
@@ -50,22 +51,22 @@ async function ensureContainer(container: string) {
   try {
     running = await run(dockerCommand, ['inspect', container, '--format', '{{.State.Running}}'])
   } catch {
-    throw new Error(`找不到 ChordFlask 容器 ${container}，请先完成本地安装。`)
+    throw new CodedError('containerMissing', { container })
   }
   if (running !== 'true') await run(dockerCommand, ['start', container])
 }
 
 async function readUpload(request: IncomingMessage) {
   const declaredSize = Number(request.headers['content-length'] ?? 0)
-  if (declaredSize > MAX_UPLOAD_BYTES) throw new Error('音频文件不能超过 150 MB。')
+  if (declaredSize > MAX_UPLOAD_BYTES) throw new CodedError('audioTooLarge')
   const chunks: Buffer[] = []
   let size = 0
   for await (const chunk of request) {
     size += Buffer.byteLength(chunk)
-    if (size > MAX_UPLOAD_BYTES) throw new Error('音频文件不能超过 150 MB。')
+    if (size > MAX_UPLOAD_BYTES) throw new CodedError('audioTooLarge')
     chunks.push(Buffer.from(chunk))
   }
-  if (!size) throw new Error('没有收到音频内容。')
+  if (!size) throw new CodedError('audioEmpty')
   return Buffer.concat(chunks)
 }
 
@@ -92,16 +93,16 @@ export function createChordFlaskMiddleware() {
       return
     }
     if (request.method !== 'POST') {
-      sendJson(response, 405, { error: '仅支持 GET 或 POST。' })
+      sendJson(response, 405, errorBody(new CodedError('methodNotAllowed'), 'methodNotAllowed'))
       return
     }
 
     try {
       const encodedName = request.headers['x-file-name']
-      if (typeof encodedName !== 'string') throw new Error('缺少音频文件名。')
+      if (typeof encodedName !== 'string') throw new CodedError('audioNameMissing')
       const originalName = basename(decodeURIComponent(encodedName))
       const extension = extname(originalName).toLowerCase()
-      if (!supportedExtensions.has(extension)) throw new Error('ChordFlask 支持 MP3、MP4 和 WebM 文件。')
+      if (!supportedExtensions.has(extension)) throw new CodedError('chordflaskFormats')
       const safeName = Array.from(originalName)
         .filter((character) => character.charCodeAt(0) >= 32 && !'<>:"/\\|?*'.includes(character))
         .join('').slice(-140)
@@ -124,10 +125,10 @@ export function createChordFlaskMiddleware() {
         const python = process.env.MOTIFLAB_BTC_PYTHON ?? join(btcRuntime, 'bin', 'python')
         const predictor = join(btcRuntime, 'share', 'chordflask-btc', 'predict_raw.py')
         if (!existsSync(python) || !existsSync(predictor)) {
-          throw new Error('BTC 识别器尚未安装，请先完成本地 BTC 环境。')
+          throw new CodedError('btcMissing')
         }
         const rawEvents = JSON.parse(await run(python, [predictor, mediaPath, '--device', 'cpu'], 15 * 60 * 1000))
-        if (!Array.isArray(rawEvents)) throw new Error('BTC 没有返回有效的和弦列表。')
+        if (!Array.isArray(rawEvents)) throw new CodedError('btcInvalid')
         chordTrack = {
           chords: rawEvents.map((entry) => ({
             timestamp: Number(entry.timestamp),
@@ -135,7 +136,7 @@ export function createChordFlaskMiddleware() {
           })),
         }
       }
-      if (!chordTrack?.chords?.length) throw new Error('分析完成，但没有生成和弦结果。')
+      if (!chordTrack?.chords?.length) throw new CodedError('analysisEmpty')
 
       sendJson(response, 200, {
         fileName: originalName,
@@ -147,7 +148,7 @@ export function createChordFlaskMiddleware() {
         beatNumbers: rhythmTrack?.beat_numbers ?? [],
       })
     } catch (error) {
-      sendJson(response, 500, { error: error instanceof Error ? error.message : '本地音频分析失败。' })
+      sendJson(response, 500, errorBody(error, 'analysisFailed'))
     }
   }
 }

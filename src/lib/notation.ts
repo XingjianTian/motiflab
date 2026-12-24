@@ -2,6 +2,7 @@
  * Small helpers for drawing real staff notation in the score ribbon:
  * key signatures, pitch spelling, staff positions and note values.
  */
+import { MINOR_KEY_PATTERN } from '../data/stored'
 
 export type KeySignature = { type: 'sharp' | 'flat' | 'none'; count: number }
 export type Staff = 'treble' | 'bass'
@@ -38,7 +39,7 @@ export function keySignatureOf(...labels: (string | undefined)[]): KeySignature 
     if (!named) continue
     const accidental = named[2] === '♯' || named[2] === '#' ? '#' : named[2] ? 'b' : ''
     let name = named[1] + accidental
-    if (!jianpu && /小调|minor|m\b/i.test(label)) {
+    if (!jianpu && MINOR_KEY_PATTERN.test(label)) {
       const pc = (PC_OF[named[1]] + (accidental === '#' ? 1 : accidental === 'b' ? -1 : 0) + 3 + 12) % 12
       name = MAJOR_BY_PC[pc]
     }

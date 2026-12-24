@@ -1,4 +1,5 @@
 import type { PracticeStep, Song } from '../types'
+import { COPY_ARTIST_SUFFIX, KEY_PATTERN, MINOR_PATTERN, copyTitle, storedKey } from '../data/stored'
 import { jianpuOf } from './chordDetect'
 
 /** Editing song metadata from the library drawer. */
@@ -10,19 +11,19 @@ export type KeyOption = { label: string; tonic: number; minor: boolean }
 
 /** The 24 keys as the library writes them: "G 大调", "E 小调". */
 export const keyOptions: KeyOption[] = [
-  ...TONICS.map((name, tonic) => ({ label: `${name} 大调`, tonic, minor: false })),
-  ...MINOR_TONICS.map((name, tonic) => ({ label: `${name} 小调`, tonic, minor: true })),
+  ...TONICS.map((name, tonic) => ({ label: storedKey(name, false), tonic, minor: false })),
+  ...MINOR_TONICS.map((name, tonic) => ({ label: storedKey(name, true), tonic, minor: true })),
 ]
 
 const LETTER_PC: Record<string, number> = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 }
 
 /** Parse "G 大调", "E♭ 小调", "F# major"; null for placeholders such as "调性待校对". */
 export function parseKey(label: string | undefined): KeyOption | null {
-  const match = /^\s*([A-G])\s*([#♯b♭]?)\s*(大调|小调|major|minor|maj|min|m)?/i.exec(label ?? '')
+  const match = KEY_PATTERN.exec(label ?? '')
   if (!match || !match[3]) return null
   const accidental = match[2] === '#' || match[2] === '♯' ? 1 : match[2] ? -1 : 0
   const tonic = (LETTER_PC[match[1].toUpperCase()] + accidental + 12) % 12
-  const minor = /小调|minor|min|^m$/i.test(match[3])
+  const minor = MINOR_PATTERN.test(match[3])
   return keyOptions.find((option) => option.tonic === tonic && option.minor === minor) ?? null
 }
 
@@ -71,12 +72,12 @@ export function applySongEdit(song: Song, edit: SongEdit): Song {
 
 /** A copy with a new id, ready to save as a separate library entry. */
 export function duplicateSong(song: Song, id: string, existingTitles: string[], now = new Date().toISOString()): Song {
-  let title = `${song.title}（副本）`
+  let title = copyTitle(song.title)
   let index = 2
-  while (existingTitles.includes(title)) title = `${song.title}（副本 ${index++}）`
+  while (existingTitles.includes(title)) title = copyTitle(song.title, index++)
   // a copy of a built-in lesson becomes your own song
   const source = song.source === 'builtin' ? 'midi' : song.source
-  return { ...song, id, title, source, addedAt: now, ...(song.source === 'builtin' ? { artist: `${song.artist} · 副本` } : {}) }
+  return { ...song, id, title, source, addedAt: now, ...(song.source === 'builtin' ? { artist: `${song.artist}${COPY_ARTIST_SUFFIX}` } : {}) }
 }
 
 /** Library file folder of a song's attached score files, from its scoreUrl. */

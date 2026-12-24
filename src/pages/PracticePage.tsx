@@ -16,12 +16,16 @@ import { Switch } from '../components/ui/Switch'
 import { useStageHeight } from '../hooks/useStageHeight'
 import { useMetronome } from '../hooks/useMetronome'
 import { useMediaQuery } from '../hooks/useMediaQuery'
-import { ADVANCE_CHOICES, ADVANCE_LABELS, ADVANCE_TITLES, resolveAdvance } from '../lib/ribbonLayout'
+import { C_MAJOR, VOICES, recordingTitle } from '../data/stored'
+import { errorDetail, show, tx, useMessages, type Messages, type Text } from '../i18n'
+import { keyText, playlistName, songArtist, songTitle, stepLabel } from '../i18n/display'
+import { Rich } from '../i18n/Rich'
+import { ADVANCE_CHOICES, resolveAdvance } from '../lib/ribbonLayout'
 import { useSettings } from '../hooks/useSettings'
 import { useToast } from '../hooks/useToast'
 import { useStudio } from '../context/StudioContext'
 import { useScorePlayer, type PracticeTiming, type ScoreJudgement } from '../hooks/useScorePlayer'
-import { describeHeld, detectChord, jianpuOf } from '../lib/chordDetect'
+import { describeHeld, detectChord, jianpuOf, pitchName, type DetectedChord } from '../lib/chordDetect'
 import {
   advanceStep, barCount, barOfBeat, inLoop, loopBeats, loopForBars, nextPassBpm, pressLoopKey, sectionsFromMelody,
   stepForBar, vocalBarRuns, type LoopRange,
@@ -37,29 +41,29 @@ import { keyboardRange } from '../lib/settings'
 import { storageLabel } from '../lib/library'
 import { noteName, type PracticeStep, type ScoreNote, type Song } from '../types'
 
-/** 声部: both hands, right hand (melody before), left hand (chords before), the sung tune */
+/** Part: both hands, right hand (melody before), left hand (chords before), the sung tune */
 type PracticeMode = 'full' | 'melody' | 'chords' | 'tune'
-/** 节奏: wait for me, keep time, or step through one position at a time */
+/** Timing: wait for me, keep time, or step through one position at a time */
 type Rhythm = 'wait' | 'rhythm' | 'step'
 
 const LOOP_SPEEDUP_PERCENT = 5
 const TEMPO_MIN = 40
 const TEMPO_MAX = 200
 const RECORD_SECONDS = 30
-const voiceLabels: Record<PracticeMode, string> = { full: '双手', melody: '右手', chords: '左手', tune: '旋律' }
 
-const describeJudgement = (judgement: ScoreJudgement) => {
-  if (judgement.type === 'miss') return `漏了 ${noteName(judgement.midi)}，跟上下一拍。`
-  if (judgement.type === 'wrong') {
-    return judgement.expected?.length
-      ? `${noteName(judgement.midi)} 不对，这里要弹 ${judgement.expected.map(noteName).join(' + ')}。`
-      : `${noteName(judgement.midi)} 不在这一拍。`
-  }
+/** "First inversion", or the bass note when it is outside the chord */
+const inversionText = (m: Messages, chord: DetectedChord) => (chord.inversion === null ? m.chords.bass(pitchName(chord.bass)) : m.chords.inversions[chord.inversion])
+/** Name of an interval; beyond an octave it is a compound one */
+const intervalText = (m: Messages, semitones: number) => (semitones <= 12 ? m.chords.intervals[semitones] : m.chords.compound(m.chords.intervals[semitones % 12]))
+
+const describeJudgement = (judgement: ScoreJudgement): Text => tx(({ practice: t }) => {
+  const note = noteName(judgement.midi)
+  if (judgement.type === 'miss') return t.missed(note)
+  if (judgement.type === 'wrong') return judgement.expected?.length ? t.wrongExpected(note, judgement.expected.map(noteName).join(' + ')) : t.wrongHere(note)
   const offset = judgement.offsetMs
-  if (offset === undefined) return judgement.groupDone ? `${noteName(judgement.midi)}，对了，继续。` : `${noteName(judgement.midi)}，对了，还有音没弹。`
-  if (Math.abs(offset) <= 60) return `${noteName(judgement.midi)}，正好在拍上。`
-  return `${noteName(judgement.midi)}，${offset < 0 ? '稍早' : '稍晚'} ${Math.abs(offset)} 毫秒。`
-}
+  if (offset === undefined) return judgement.groupDone ? t.rightNext(note) : t.rightMore(note)
+  return Math.abs(offset) <= 60 ? t.onBeat(note) : t.offBeat(note, offset < 0, Math.abs(offset))
+})
 
 /** Fold a written pitch into the 16 pads starting at `base`. */
 const foldInto = (note: number, base: number) => {
@@ -94,6 +98,7 @@ function useLetterKey() {
 }
 
 export function PracticePage() {
+  const m = useMessages()
   const { songId } = useParams()
   const { findSong, libraryLoaded } = useStudio()
   if (!songId) return <FreePlay />
@@ -103,8 +108,8 @@ export function PracticePage() {
       <div className="practice-page page-enter">
         <div className="empty-state">
           <KeyboardMusic size={30} />
-          <h2>{libraryLoaded ? '找不到这首曲目' : '正在读取曲库…'}</h2>
-          {libraryLoaded && <p>它可能已被删除或改名。<Link className="inline-link" to="/practice">去自由弹奏</Link>，或 <Link className="inline-link" to="/library">打开曲库</Link>。</p>}
+          <h2>{libraryLoaded ? m.practice.notFound : m.practice.loadingLibrary}</h2>
+          {libraryLoaded && <p>{m.practice.notFoundBefore}<Link className="inline-link" to="/practice">{m.practice.goFreePlay}</Link>{m.practice.notFoundOr}<Link className="inline-link" to="/library">{m.practice.openLibrary}</Link>{m.practice.notFoundAfter}</p>}
         </div>
       </div>
     )
@@ -135,6 +140,7 @@ function InstrumentPanel({ targetNotes, outOfRange = [], onNote, extra, range, c
   range: [number, number]
   c16Base: number
 }) {
+  const m = useMessages()
   const { device, activeNotes, immersive, midi } = useStudio()
   const narrow = useMediaQuery('(max-width: 600px)')
   const stageRef = useRef<HTMLDivElement>(null)
@@ -165,15 +171,15 @@ function InstrumentPanel({ targetNotes, outOfRange = [], onNote, extra, range, c
   return (
     <section className="instrument-workspace" style={{ '--stage-height': `${stage.height}px` } as CSSProperties}>
       <div className="instrument-titlebar">
-        <div><span className="live-dot" /><strong>{device === 'piano' ? '电钢琴' : 'TempoPAD C16'}</strong><small>{midi.status === 'connected' ? 'MIDI 已连接' : '屏幕演奏模式'}</small></div>
-        {extra ?? <span>{device === 'piano' ? `${noteName(low)} – ${noteName(high)} · ${high - low + 1} 键 · 点击琴键或连接 MIDI` : '16 个打击垫 · 超出范围自动折回八度'}{!stage.auto && <button className="text-button inline" onClick={stage.reset}>恢复自动高度</button>}</span>}
+        <div><span className="live-dot" /><strong>{device === 'piano' ? m.common.piano : 'TempoPAD C16'}</strong><small>{midi.status === 'connected' ? m.practice.midiConnected : m.practice.onScreen}</small></div>
+        {extra ?? <span>{device === 'piano' ? m.practice.pianoInfo(noteName(low), noteName(high), high - low + 1) : m.practice.padInfo}{!stage.auto && <button className="text-button inline" onClick={stage.reset}>{m.practice.autoHeight}</button>}</span>}
       </div>
       <div className="stage-box" ref={stageRef}>
         {narrow && device === 'piano'
           ? <div className="instrument-stage flat-stage"><PianoKeys low={low} high={high} active={activeNotes} target={targetNotes} onNote={onNote} keyWidth={38} height={Math.max(120, stage.height - 20)} /></div>
           : <InstrumentStage device={device} activeNotes={activeNotes} targetNotes={targetNotes} onNote={onNote} immersive={immersive} range={range} c16Base={c16Base} />}
-        {below.length > 0 && <span className="range-arrow left" role="status">◀ 低于键盘：{below.map(noteName).join(' ')}<small>自动代弹</small></span>}
-        {above.length > 0 && <span className="range-arrow right" role="status">高于键盘：{above.map(noteName).join(' ')} ▶<small>自动代弹</small></span>}
+        {below.length > 0 && <span className="range-arrow left" role="status">{m.practice.below(below.map(noteName).join(' '))}<small>{m.practice.playedForYou}</small></span>}
+        {above.length > 0 && <span className="range-arrow right" role="status">{m.practice.above(above.map(noteName).join(' '))}<small>{m.practice.playedForYou}</small></span>}
       </div>
       <StageResizeHandle height={stage.height} onChange={stage.setHeight} />
     </section>
@@ -182,13 +188,14 @@ function InstrumentPanel({ targetNotes, outOfRange = [], onNote, extra, range, c
 
 /** Device selector shown on the page in immersive mode (the app bar is hidden there). */
 function ImmersiveDevice() {
+  const m = useMessages()
   const { device, setDevice, immersive } = useStudio()
   if (!immersive) return null
   return (
-    <label className="compact-select" title="练习设备">
-      <span className="visually-hidden">练习设备</span>
+    <label className="compact-select" title={m.practice.device}>
+      <span className="visually-hidden">{m.practice.device}</span>
       <select value={device} onChange={(event) => setDevice(event.target.value as 'piano' | 'c16')}>
-        <option value="piano">电钢琴</option>
+        <option value="piano">{m.common.piano}</option>
         <option value="c16">TempoPAD C16</option>
       </select>
     </label>
@@ -237,6 +244,7 @@ function freePlayStep(notes: number[], id: number): PracticeStep {
 }
 
 function FreePlay() {
+  const m = useMessages()
   const { activeNotes, playNote, immersive, setImmersive, saveSong, libraryStorage } = useStudio()
   const { range, config } = useInstrumentRange()
   const { notify } = useToast()
@@ -298,13 +306,13 @@ function FreePlay() {
   }
   const saveRecording = async () => {
     const song = recordingToSong(trimRecording(recording.current, performance.now(), RECORD_SECONDS * 1000), {
-      id: `free-${crypto.randomUUID()}`, bpm, title: `自由弹奏 ${new Intl.DateTimeFormat('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date())}`,
+      id: `free-${crypto.randomUUID()}`, bpm, title: recordingTitle(new Date()),
     })
     if (!song) return
     try {
       const saved = await saveSong(song)
-      notify({ message: `已存入曲库：${saved.title}`, detail: `保存在 ${storageLabel(libraryStorage)}`, actions: [{ label: '去练习', onClick: () => navigate(practicePath(saved.id)) }, { label: '在曲库中查看', onClick: () => navigate(`/library?song=${encodeURIComponent(saved.id)}`) }] })
-    } catch (error) { notify({ tone: 'error', message: '保存失败', detail: error instanceof Error ? error.message : undefined }) }
+      notify({ message: tx((m) => m.common.savedToLibrary(songTitle(m, saved))), detail: tx((m) => m.common.savedIn(storageLabel(libraryStorage, m))), actions: [{ label: tx((m) => m.common.practiceIt), onClick: () => navigate(practicePath(saved.id)) }, { label: tx((m) => m.common.viewInLibrary), onClick: () => navigate(`/library?song=${encodeURIComponent(saved.id)}`) }] })
+    } catch (error) { notify({ tone: 'error', message: tx((m) => m.common.saveFailed), detail: errorDetail(error) }) }
   }
 
   const held = describeHeld(activeNotes)
@@ -316,48 +324,48 @@ function FreePlay() {
     <div className="practice-page free-play page-enter">
       <header className="practice-heading">
         <div className="practice-title">
-          <button className="song-switch" onClick={() => setPickerOpen(true)} aria-haspopup="dialog" title="选择曲目（⌘K）">
-            <h1>自由弹奏</h1><ChevronDown size={18} />
+          <button className="song-switch" onClick={() => setPickerOpen(true)} aria-haspopup="dialog" title={m.practice.pickSongTitle}>
+            <h1>{m.common.freePlay}</h1><ChevronDown size={18} />
           </button>
-          <span className="practice-source">不跟谱，随便弹 · 显示音名与和弦 · 自动记下最后 {RECORD_SECONDS} 秒</span>
+          <span className="practice-source">{m.practice.freeIntro(RECORD_SECONDS)}</span>
         </div>
         <div className="practice-heading-actions">
-          <button className="compact-button primary" onClick={() => setPickerOpen(true)}><ListMusic size={14} />选择曲目…<kbd>⌘K</kbd></button>
+          <button className="compact-button primary" onClick={() => setPickerOpen(true)}><ListMusic size={14} />{m.practice.pickSong}<kbd>⌘K</kbd></button>
           <ImmersiveDevice />
-          {!immersive && <button className="compact-button" onClick={() => setImmersive(true)}><Expand size={14} />沉浸练习</button>}
+          {!immersive && <button className="compact-button" onClick={() => setImmersive(true)}><Expand size={14} />{m.practice.focus}</button>}
         </div>
       </header>
 
       <section className="practice-score-section free-score">
         <div className="free-ribbon">
-          <ScoreRibbon steps={history} currentIndex={history.length - 1} label="实时弹奏" keyLabel="1 = C" />
-          {!history.length && <p className="free-ribbon-empty">弹任意键：五线谱、简谱和识别出的和弦会出现在这里。</p>}
+          <ScoreRibbon steps={history} currentIndex={history.length - 1} label={m.practice.livePlaying} keyLabel="1 = C" />
+          {!history.length && <p className="free-ribbon-empty">{m.practice.freeEmpty}</p>}
         </div>
         <div className="score-navigation free-navigation">
           <span className="free-chord" aria-live="polite">
-            {display.kind === 'chord' ? <><strong>{display.chord.name}</strong><small>{display.chord.quality} · {display.chord.inversion}</small></>
-              : display.kind === 'interval' ? <><strong>{display.name}</strong><small>{display.notes.map(noteName).join(' – ')}</small></>
-                : display.kind === 'note' ? <><strong>{display.notes.map(noteName).join(' ')}</strong><small>单音</small></>
-                  : <small>还没有弹奏</small>}
+            {display.kind === 'chord' ? <><strong>{display.chord.name}</strong><small>{m.chords.quality[display.chord.quality]} · {inversionText(m, display.chord)}</small></>
+              : display.kind === 'interval' ? <><strong>{intervalText(m, display.semitones)}</strong><small>{display.notes.map(noteName).join(' – ')}</small></>
+                : display.kind === 'note' ? <><strong>{display.notes.map(noteName).join(' ')}</strong><small>{m.practice.singleNote}</small></>
+                  : <small>{m.practice.nothingPlayed}</small>}
           </span>
           <span className="free-tools">
-            <button className={`chip-toggle ${metronome ? 'on' : ''}`} aria-pressed={metronome} onClick={() => setMetronome(!metronome)}><Timer size={14} />节拍器</button>
-            <label className="tempo-control mini" title="节拍器速度"><input type="range" min={TEMPO_MIN} max={TEMPO_MAX} value={bpm} onChange={(event) => setBpm(Number(event.target.value))} aria-label="节拍器速度" /><output>{bpm} <small>BPM</small></output></label>
-            <button className={`chip-toggle ${replaying ? 'on' : ''}`} onClick={replay} disabled={!recordedCount} title={`回放最后 ${RECORD_SECONDS} 秒`}>{replaying ? <Square size={12} /> : <Circle size={12} />}{replaying ? '停止' : `回放 ${RECORD_SECONDS} 秒`}</button>
-            <button className="chip-toggle" onClick={() => void saveRecording()} disabled={!recordedCount || replaying} title="把最后 30 秒存成一首曲目"><Save size={13} />存为曲目</button>
-            <button className="text-button" onClick={() => setHistory([])} disabled={!history.length}>清空</button>
+            <button className={`chip-toggle ${metronome ? 'on' : ''}`} aria-pressed={metronome} onClick={() => setMetronome(!metronome)}><Timer size={14} />{m.common.metronome}</button>
+            <label className="tempo-control mini" title={m.practice.metronomeTempo}><input type="range" min={TEMPO_MIN} max={TEMPO_MAX} value={bpm} onChange={(event) => setBpm(Number(event.target.value))} aria-label={m.practice.metronomeTempo} /><output>{bpm} <small>BPM</small></output></label>
+            <button className={`chip-toggle ${replaying ? 'on' : ''}`} onClick={replay} disabled={!recordedCount} title={m.practice.replayTitle(RECORD_SECONDS)}>{replaying ? <Square size={12} /> : <Circle size={12} />}{replaying ? m.common.stop : m.practice.replay(RECORD_SECONDS)}</button>
+            <button className="chip-toggle" onClick={() => void saveRecording()} disabled={!recordedCount || replaying} title={m.practice.saveAsSongTitle(RECORD_SECONDS)}><Save size={13} />{m.practice.saveAsSong}</button>
+            <button className="text-button" onClick={() => setHistory([])} disabled={!history.length}>{m.practice.clear}</button>
           </span>
         </div>
       </section>
 
-      <InstrumentPanel targetNotes={[]} onNote={(note) => playNote(note)} range={range} c16Base={config.c16Base} extra={<span>点击琴键或连接 MIDI · 和弦识别同时按下的音</span>} />
+      <InstrumentPanel targetNotes={[]} onNote={(note) => playNote(note)} range={range} c16Base={config.c16Base} extra={<span>{m.practice.freeStage}</span>} />
 
       <section className="practice-feedback free-feedback" aria-live="polite">
-        <div className="feedback-main"><span className="feedback-pulse" /><div><small>正在按住</small><p>{sorted.length ? sorted.map(noteName).join(' · ') : '没有按键'}</p></div></div>
-        <div className="feedback-target"><small>和弦</small><strong>{held.kind === 'chord' ? held.chord.name : '—'}</strong><span>{held.kind === 'chord' ? held.chord.inversion : ''}</span></div>
-        <div className="feedback-stat"><small>简谱（1 = C）</small><strong className="jianpu-value">{sorted.length ? sorted.map((note) => jianpuOf(note)).join(' ') : '—'}</strong></div>
-        <div className="feedback-metric"><small>最近 {RECORD_SECONDS} 秒</small><strong>{recordedCount}</strong><span>个音</span></div>
-        <div className="feedback-metric"><button className="secondary-button" onClick={() => setPickerOpen(true)}><Play size={14} />选一首跟弹</button></div>
+        <div className="feedback-main"><span className="feedback-pulse" /><div><small>{m.practice.holding}</small><p>{sorted.length ? sorted.map(noteName).join(' · ') : m.practice.noKeys}</p></div></div>
+        <div className="feedback-target"><small>{m.practice.chord}</small><strong>{held.kind === 'chord' ? held.chord.name : '—'}</strong><span>{held.kind === 'chord' ? inversionText(m, held.chord) : ''}</span></div>
+        <div className="feedback-stat"><small>{m.practice.jianpuC}</small><strong className="jianpu-value">{sorted.length ? sorted.map((note) => jianpuOf(note)).join(' ') : '—'}</strong></div>
+        <div className="feedback-metric"><small>{m.practice.lastSeconds(RECORD_SECONDS)}</small><strong>{recordedCount}</strong><span>{m.practice.notesUnit(recordedCount)}</span></div>
+        <div className="feedback-metric"><button className="secondary-button" onClick={() => setPickerOpen(true)}><Play size={14} />{m.practice.pickToFollow}</button></div>
       </section>
 
       <SongPicker open={pickerOpen} onClose={() => setPickerOpen(false)} onPick={(id, playlistId) => { setPickerOpen(false); if (id) navigate(practicePath(id, { playlist: playlistId })) }} />
@@ -391,6 +399,7 @@ function stepsFor(song: Song, rhythm: Rhythm, mode: PracticeMode, score: ScoreNo
 }
 
 function SongPractice({ song }: { song: Song }) {
+  const m = useMessages()
   const {
     device, hardwareNotes, playNote, immersive, setImmersive, progress, saveProgress,
     sessions, recordSession, playlists, findSong,
@@ -422,8 +431,10 @@ function SongPractice({ song }: { song: Song }) {
   const [currentIndex, setCurrentIndex] = useState(initialLoop?.start ?? saved?.index ?? 0)
   const [demoPlaying, setDemoPlaying] = useState(false)
   const [practicing, setPracticing] = useState(false)
-  const [feedback, setFeedback] = useState(initialLoop && query.loopBars ? `循环第 ${query.loopBars[0]}–${query.loopBars[1]} 小节。准备好就开始跟弹。`
-    : saved ? `从上次的位置继续（第 ${saved.index + 1} 个位置）。` : '先听一遍示范，再从第一个音开始。')
+  const [feedback, setFeedback] = useState<Text>(() => {
+    const bars = initialLoop ? query.loopBars : undefined
+    return tx(({ practice: t }) => (bars ? t.loopReady(bars[0], bars[1]) : saved ? t.resumeAt(saved.index + 1) : t.firstTime))
+  })
   const [showHints, setShowHints] = useState(query.hints ?? saved?.hints ?? true)
   const [loop, setLoop] = useState<LoopRange | null>(initialLoop)
   const [loopAnchor, setLoopAnchor] = useState<number | null>(null)
@@ -467,7 +478,7 @@ function SongPractice({ song }: { song: Song }) {
     const previousBest = songStats(history, current.id).best
     const session = sessionFromTally(tally, {
       id: crypto.randomUUID(), songId: current.id, songTitle: current.title, bpm: tempo, version: currentVersion, completed,
-      loop: Boolean(looped), hints, voice: voiceLabels[voice],
+      loop: Boolean(looped), hints, voice: VOICES[voice],
     })
     if (session) record(session)
     if (!showCard || (!session && !completed)) return
@@ -502,16 +513,16 @@ function SongPractice({ song }: { song: Song }) {
         const tempo = speedUp ? nextPassBpm(bpm, LOOP_SPEEDUP_PERCENT, TEMPO_MAX) : bpm
         setPass((count) => count + 1)
         setBpm(tempo)
-        setFeedback(speedUp && tempo !== bpm ? `再来一遍，提速到 ${tempo} BPM。` : '再来一遍。')
+        setFeedback(tx((m) => (speedUp && tempo !== bpm ? m.practice.againFaster(tempo) : m.practice.onceMore)))
         window.setTimeout(() => restartRef.current(kind, tempo), 0)
         return
       }
       setCurrentIndex(0)
       if (kind === 'practice') {
-        setFeedback('跟弹结束。')
+        setFeedback(tx((m) => m.practice.runDone))
         endSession(true)
       } else {
-        setFeedback('示范结束。可以开始跟弹了。')
+        setFeedback(tx((m) => m.practice.demoDone))
         markListened(song.id)
         if (query.playlistId && neighbours.next && query.autoplay === 'listen') goToSong(neighbours.next, 'listen')
       }
@@ -548,7 +559,7 @@ function SongPractice({ song }: { song: Song }) {
     return () => window.clearTimeout(timer)
   }, [song.id, safeIndex, modeChoice, version, timing, bpm, showHints, scoreRunning, saveProgress])
 
-  // ---- ?autoplay=listen starts the demo (playlist listening, the dashboard's 先听再弹) ----
+  // ---- ?autoplay=listen starts the demo (playlist listening, the dashboard's "listen first") ----
   const autoplayRef = useRef(query.autoplay === 'listen')
   useEffect(() => {
     if (!autoplayRef.current) return
@@ -573,7 +584,7 @@ function SongPractice({ song }: { song: Song }) {
       } else if (safeIndex === steps.length - 1) {
         setDemoPlaying(false)
         setCurrentIndex(0)
-        setFeedback('示范结束。轮到你弹了。')
+        setFeedback(tx((m) => m.practice.demoDoneYourTurn))
         markListened(song.id)
         if (playlist && neighbours.next && query.autoplay === 'listen') goToSong(neighbours.next, 'listen')
       } else {
@@ -588,12 +599,12 @@ function SongPractice({ song }: { song: Song }) {
   const goTo = useCallback((index: number) => {
     setCurrentIndex(Math.max(0, Math.min(index, steps.length - 1)))
     matchedRef.current.clear()
-    setFeedback(`从第 ${Math.min(index + 1, steps.length)} 个位置继续。`)
+    setFeedback(tx((m) => m.practice.continueFrom(Math.min(index + 1, steps.length))))
   }, [steps.length])
 
-  const completeStep = useCallback((message: string) => {
+  const completeStep = useCallback((message: Text) => {
     const next = advanceStep(safeIndex, steps.length, loop)
-    setFeedback(next.finished ? '最后一个位置也对了，这一遍完成。' : next.wrapped ? '循环段完成，再来一遍。' : message)
+    setFeedback(next.finished ? tx((m) => m.practice.lastRight) : next.wrapped ? tx((m) => m.practice.loopRoundDone) : message)
     window.setTimeout(() => {
       matchedRef.current.clear()
       setCurrentIndex(next.index)
@@ -610,7 +621,7 @@ function SongPractice({ song }: { song: Song }) {
     if (version !== 'sequence' || !practicing || demoPlaying || !currentStep || targetNotes.length || !outOfRange.length) return
     const timer = window.setTimeout(() => {
       outOfRange.forEach((note) => playNote(note, 0.5))
-      completeStep('这一位置超出键盘范围，已自动代弹。')
+      completeStep(tx((m) => m.practice.skipped))
     }, 150)
     return () => window.clearTimeout(timer)
   }, [version, practicing, demoPlaying, currentStep, targetNotes.length, outOfRange, playNote, completeStep])
@@ -626,16 +637,17 @@ function SongPractice({ song }: { song: Song }) {
     const bar = barOfBeat(beats[safeIndex] ?? 0, meter)
     if (!targetNotes.includes(note)) {
       if (tally) { tallyError(tally, 'wrong', bar); bump() }
-      setFeedback(`听到 ${noteName(note)}。这一位置需要 ${targetNotes.map(noteName).join(' + ')}。`)
+      setFeedback(tx((m) => m.practice.heard(noteName(note), targetNotes.map(noteName).join(' + '))))
       return
     }
     if (matchedRef.current.has(note)) return
     matchedRef.current.add(note)
     if (matchedRef.current.size === targetNotes.length) {
       if (tally) { tallyHit(tally, undefined, bar); bump() }
-      completeStep(currentStep.notes.length > 1 ? `${currentStep.label} 和弦完整，继续下一组。` : `${noteName(note)}，音高正确。`)
+      completeStep(tx((m) => (currentStep.notes.length > 1 ? m.practice.chordRight(stepLabel(m, currentStep.label)) : m.practice.pitchRight(noteName(note)))))
     } else {
-      setFeedback(`已找到 ${matchedRef.current.size} / ${targetNotes.length} 个音，继续保持。`)
+      const found = matchedRef.current.size
+      setFeedback(tx((m) => m.practice.foundSome(found, targetNotes.length)))
     }
   }, [version, player, practicing, demoPlaying, targetNotes, currentStep, safeIndex, beats, meter, bump, completeStep])
 
@@ -657,18 +669,17 @@ function SongPractice({ song }: { song: Song }) {
     setResult(null)
     setPass(1)
     player.start(kind, from, { toBeat: loopRange?.to, bpm: tempo })
-    setFeedback(kind === 'listen'
-      ? loopRange ? '循环播放这一段。' : '按谱上的真实时值播放。'
-      : timing === 'wait'
-        ? '伴奏照常播放，到你该弹的音会停下来等你，弹对了再继续。'
-        : settings.countInBars ? `预备 ${settings.countInBars} 小节后开始，跟着节拍弹，不会停下来等你。` : '直接开始，跟着节拍弹，不会停下来等你。')
+    setFeedback(tx(({ practice: t }) => (kind === 'listen'
+      ? loopRange ? t.loopingPart : t.playingScore
+      : timing === 'wait' ? t.waitStart
+        : settings.countInBars ? t.countInStart(settings.countInBars) : t.timeStart)))
   }
 
   const toggleScoreRun = (kind: 'listen' | 'practice') => {
     if (player.kind === kind) {
       setCurrentIndex(displayIndex)
       player.stop()
-      setFeedback(kind === 'listen' ? '已暂停示范。' : '已暂停跟弹。')
+      setFeedback(tx((m) => (kind === 'listen' ? m.practice.demoPaused : m.practice.runPaused)))
       if (kind === 'practice') endSession(false)
       return
     }
@@ -679,7 +690,7 @@ function SongPractice({ song }: { song: Song }) {
   const toggleSequencePractice = () => {
     if (practicing) {
       setPracticing(false)
-      setFeedback('已暂停。')
+      setFeedback(tx((m) => m.practice.paused))
       endSession(false)
       return
     }
@@ -689,7 +700,7 @@ function SongPractice({ song }: { song: Song }) {
     setPracticing(true)
     setDemoPlaying(false)
     if (loop && !inLoop(loop, safeIndex)) setCurrentIndex(loop.start)
-    setFeedback('开始吧，弹出当前提示音。')
+    setFeedback(tx((m) => m.practice.begin))
   }
   const togglePractice = () => (version === 'score' ? toggleScoreRun('practice') : toggleSequencePractice())
   const toggleListen = () => {
@@ -699,7 +710,7 @@ function SongPractice({ song }: { song: Song }) {
   }
   const practiceRunning = version === 'score' ? player.kind === 'practice' : practicing
   const listenRunning = version === 'score' ? player.kind === 'listen' : demoPlaying
-  // 谱面推进: page turns at your own pace, smooth scroll when time drives the score (自动)
+  // score movement: page turns at your own pace, smooth scroll when time drives the score (auto)
   const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)')
   const advance = resolveAdvance(settings.scoreAdvance, { rhythm, listening: listenRunning, reducedMotion })
 
@@ -724,7 +735,7 @@ function SongPractice({ song }: { song: Song }) {
     setLoop(null)
     setLoopAnchor(null)
     matchedRef.current.clear()
-    setFeedback(next === 'wait' ? '等我弹：伴奏按谱播放，到你的音停下来等你。' : next === 'rhythm' ? '跟节拍：不等你，判断你的节奏。' : '一步一步：一次一个位置，弹对才前进。')
+    setFeedback(tx((m) => (next === 'wait' ? m.practice.nowWait : next === 'rhythm' ? m.practice.nowTime : m.practice.nowStep)))
   }
 
   const switchMode = (next: PracticeMode) => {
@@ -747,31 +758,35 @@ function SongPractice({ song }: { song: Song }) {
     setCurrentIndex(loop?.start ?? 0)
     setLiveStats({ hit: 0, miss: 0, wrong: 0, streak: 0 })
     matchedRef.current.clear()
-    setFeedback(loop ? '回到循环段开头。' : '已经回到开头。准备好就开始。')
+    setFeedback(tx((m) => (loop ? m.practice.backToLoop : m.practice.backToStart)))
   }
 
   // ---- loops ----
-  const applyLoop = (range: LoopRange | null, message?: string) => {
+  const applyLoop = (range: LoopRange | null, message?: Text) => {
     const wasRunning = player.kind
     setLoop(range)
     setLoopAnchor(null)
     setPass(1)
-    if (!range) { setFeedback(message ?? '已取消循环。'); return }
+    if (!range) { setFeedback(message ?? tx((m) => m.practice.loopOff)); return }
     const lb = loopBeats(beats, durations, range)
     setCurrentIndex(range.start)
     const [first, last] = [barOfBeat(lb.from, meter) + 1, barOfBeat(lb.to - 1e-3, meter) + 1]
-    setFeedback(message ?? (first === last ? `循环第 ${first} 小节。` : `循环第 ${first}–${last} 小节。`))
+    setFeedback(message ?? tx((m) => m.practice.loopBars(first, last)))
     if (version === 'score' && wasRunning) player.start(wasRunning, lb.from, { toBeat: lb.to })
   }
   const loopBar = (bar: number) => {
     const range = loopForBars(beats, meter, bar, bar)
     setResult(null)
-    if (range) applyLoop(range, `循环第 ${bar + 1} 小节。准备好就开始跟弹。`)
+    if (range) applyLoop(range, tx((m) => m.practice.loopBarReady(bar + 1)))
   }
   const pressLoop = () => {
     const next = pressLoopKey({ anchor: loopAnchor, loop }, displayIndex)
     if (next.loop) applyLoop(next.loop)
-    else if (next.anchor !== null) { setLoopAnchor(next.anchor); setFeedback(`循环起点：第 ${next.anchor + 1} 个位置。移到终点再按 L，或在谱面上拖选。`) }
+    else if (next.anchor !== null) {
+      const anchor = next.anchor
+      setLoopAnchor(anchor)
+      setFeedback(tx((m) => m.practice.loopFrom(anchor + 1)))
+    }
     else applyLoop(null)
   }
 
@@ -818,7 +833,7 @@ function SongPractice({ song }: { song: Song }) {
     else {
       beginTally()
       setPracticing(true)
-      setFeedback('再来一遍。')
+      setFeedback(tx((m) => m.practice.onceMore))
     }
   }
   const faster = () => {
@@ -827,32 +842,33 @@ function SongPractice({ song }: { song: Song }) {
     again(tempo)
   }
 
+  const nextSong = findSong(neighbours.next)
   const stats = songStats(sessions, song.id)
   const accuracy = accuracyOf(liveStats)
 
   const transport = (
     <div className="transport-buttons">
-      <button className={`primary-button practice-start ${practiceRunning ? 'running' : ''}`} onClick={togglePractice} title="开始跟弹（Enter）">
-        {practiceRunning ? <Pause size={15} fill="currentColor" /> : <span className="record-dot" />}{practiceRunning ? '暂停跟弹' : '开始跟弹'}
+      <button className={`primary-button practice-start ${practiceRunning ? 'running' : ''}`} onClick={togglePractice} title={m.practice.startTitle}>
+        {practiceRunning ? <Pause size={15} fill="currentColor" /> : <span className="record-dot" />}{practiceRunning ? m.practice.pause : m.practice.start}
       </button>
-      <button className="secondary-button listen-button" onClick={toggleListen} aria-pressed={listenRunning} title="听示范（空格）">
-        {listenRunning ? <Pause size={14} fill="currentColor" /> : <Headphones size={15} />}{listenRunning ? '暂停示范' : '听示范'}
+      <button className="secondary-button listen-button" onClick={toggleListen} aria-pressed={listenRunning} title={m.practice.listenTitle}>
+        {listenRunning ? <Pause size={14} fill="currentColor" /> : <Headphones size={15} />}{listenRunning ? m.practice.pauseListen : m.practice.listen}
       </button>
-      <button className="icon-button" onClick={restart} aria-label="从头开始" title="从头开始"><RotateCcw size={16} /></button>
+      <button className="icon-button" onClick={restart} aria-label={m.practice.restart} title={m.practice.restart}><RotateCcw size={16} /></button>
     </div>
   )
   const tempoControl = (
-    <label className="tempo-control" title="速度：跟弹中也可以调，从当前拍生效（[ ] 键）"><Gauge size={15} /><span className="visually-hidden">速度</span><input type="range" min={TEMPO_MIN} max={TEMPO_MAX} value={bpm} onChange={(event) => changeTempo(Number(event.target.value))} aria-label="速度" /><output>{bpm} <small>BPM</small></output></label>
+    <label className="tempo-control" title={m.practice.tempoTitle}><Gauge size={15} /><span className="visually-hidden">{m.common.tempo}</span><input type="range" min={TEMPO_MIN} max={TEMPO_MAX} value={bpm} onChange={(event) => changeTempo(Number(event.target.value))} aria-label={m.common.tempo} /><output>{bpm} <small>BPM</small></output></label>
   )
   const loopControl = loop ? (
-    <span className="loop-chip" title="按 L 取消循环">
-      <Repeat size={13} />循环 {loopBarsShown ? (loopBarsShown[0] === loopBarsShown[1] ? `第 ${loopBarsShown[0] + 1} 小节` : `${loopBarsShown[0] + 1}–${loopBarsShown[1] + 1} 小节`) : ''}{pass > 1 ? ` · 第 ${pass} 遍` : ''}
-      <button className={`chip-toggle ${speedUp ? 'on' : ''}`} aria-pressed={speedUp} onClick={() => setSpeedUp(!speedUp)} title={`每遍提速 ${LOOP_SPEEDUP_PERCENT}%`}>+{LOOP_SPEEDUP_PERCENT}%/遍</button>
-      <button className="icon-mini" onClick={() => applyLoop(null)} aria-label="取消循环"><X size={12} /></button>
+    <span className="loop-chip" title={m.practice.loopChipTitle}>
+      <Repeat size={13} />{loopBarsShown ? m.practice.loopChip(loopBarsShown[0] + 1, loopBarsShown[1] + 1) : m.practice.loopChipEmpty}{pass > 1 ? m.practice.loopPass(pass) : ''}
+      <button className={`chip-toggle ${speedUp ? 'on' : ''}`} aria-pressed={speedUp} onClick={() => setSpeedUp(!speedUp)} title={m.practice.speedUpTitle(LOOP_SPEEDUP_PERCENT)}>{m.practice.speedUp(LOOP_SPEEDUP_PERCENT)}</button>
+      <button className="icon-mini" onClick={() => applyLoop(null)} aria-label={m.practice.cancelLoop}><X size={12} /></button>
     </span>
   ) : (
-    <button className={`chip-toggle ${loopAnchor !== null ? 'on' : ''}`} onClick={pressLoop} title="在谱面上拖选一段，或按 L 设起点、再按 L 设终点">
-      <Repeat size={13} />{loopAnchor !== null ? '设终点' : 'A-B 循环'}<kbd>L</kbd>
+    <button className={`chip-toggle ${loopAnchor !== null ? 'on' : ''}`} onClick={pressLoop} title={m.practice.loopTitle}>
+      <Repeat size={13} />{loopAnchor !== null ? m.practice.setLoopEnd : m.practice.abLoop}<kbd>L</kbd>
     </button>
   )
 
@@ -861,55 +877,55 @@ function SongPractice({ song }: { song: Song }) {
       {!immersive && <>
         <header className="practice-heading">
           <div className="practice-title">
-            <button className="song-switch" onClick={() => setPickerOpen(true)} aria-haspopup="dialog" title="换一首（⌘K）">
-              <h1>{song.title}</h1><ChevronDown size={18} />
+            <button className="song-switch" onClick={() => setPickerOpen(true)} aria-haspopup="dialog" title={m.practice.changeSong}>
+              <h1>{songTitle(m, song)}</h1><ChevronDown size={18} />
             </button>
-            <span className="practice-source">{song.artist}</span>
-            <span className="practice-key">{song.key} · {meter}/4</span>
+            <span className="practice-source">{songArtist(m, song)}</span>
+            <span className="practice-key">{keyText(m, song.key)} · {meter}/4</span>
             {playlist && neighbours.position >= 0 && (
-              <span className="playlist-chip" title={`歌单：${playlist.name}`}>
-                <button className="icon-mini" onClick={() => neighbours.previous && goToSong(neighbours.previous)} disabled={!neighbours.previous} aria-label="歌单上一首"><SkipBack size={12} /></button>
-                <ListMusic size={13} />{playlist.name} · {neighbours.position + 1}/{neighbours.total}
-                <button className="icon-mini" onClick={() => neighbours.next && goToSong(neighbours.next)} disabled={!neighbours.next} aria-label="歌单下一首"><SkipForward size={12} /></button>
+              <span className="playlist-chip" title={m.practice.playlistTitle(playlistName(m, playlist.name))}>
+                <button className="icon-mini" onClick={() => neighbours.previous && goToSong(neighbours.previous)} disabled={!neighbours.previous} aria-label={m.practice.playlistPrevious}><SkipBack size={12} /></button>
+                <ListMusic size={13} />{playlistName(m, playlist.name)} · {neighbours.position + 1}/{neighbours.total}
+                <button className="icon-mini" onClick={() => neighbours.next && goToSong(neighbours.next)} disabled={!neighbours.next} aria-label={m.practice.playlistNext}><SkipForward size={12} /></button>
               </span>
             )}
-            <Link className="free-play-link" to="/practice" title="不选曲目，自由弹奏"><X size={13} />自由弹奏</Link>
+            <Link className="free-play-link" to="/practice" title={m.practice.freePlayTitle}><X size={13} />{m.common.freePlay}</Link>
           </div>
           <div className="practice-heading-actions">
-            {song.scoreUrl && <a className="compact-button" href={song.scoreUrl} target="_blank" rel="noreferrer"><FileText size={14} />五线谱 PDF</a>}
-            <button className="compact-button" onClick={() => setImmersive(true)} title="沉浸练习（F）"><Expand size={14} />沉浸练习</button>
+            {song.scoreUrl && <a className="compact-button" href={song.scoreUrl} target="_blank" rel="noreferrer"><FileText size={14} />{m.common.scorePdf}</a>}
+            <button className="compact-button" onClick={() => setImmersive(true)} title={m.practice.focusTitle}><Expand size={14} />{m.practice.focus}</button>
           </div>
         </header>
 
         <div className="practice-toolbar">
           {transport}
-          <Segmented label="声部" size="sm" value={mode} onChange={switchMode}
-            options={[{ value: 'full', label: '双手' }, { value: 'melody', label: '右手' }, { value: 'chords', label: '左手' }, ...(hasTune ? [{ value: 'tune' as const, label: '旋律', title: '只弹人声旋律，伴奏照常播放' }] : [])]} />
-          <Segmented label="节奏" size="sm" value={rhythm} onChange={switchRhythm} disabled={practiceRunning}
-            options={[{ value: 'wait', label: '等我弹', title: '伴奏按谱走，到你的音停下来等你' }, { value: 'rhythm', label: '跟节拍', title: '不等你，判断节奏' }, { value: 'step', label: '一步一步', title: '一次一个位置，弹对才前进' }]} />
+          <Segmented label={m.practice.voice} size="sm" value={mode} onChange={switchMode}
+            options={[{ value: 'full', label: m.common.both }, { value: 'melody', label: m.common.right }, { value: 'chords', label: m.common.left }, ...(hasTune ? [{ value: 'tune' as const, label: m.common.melody, title: m.practice.tuneTitle }] : [])]} />
+          <Segmented label={m.practice.rhythm} size="sm" value={rhythm} onChange={switchRhythm} disabled={practiceRunning}
+            options={[{ value: 'wait', label: m.common.waitForMe, title: m.practice.waitTitle }, { value: 'rhythm', label: m.common.inTime, title: m.practice.timeTitle }, { value: 'step', label: m.common.stepByStep, title: m.practice.stepTitle }]} />
           <div className="toolbar-end">
             {tempoControl}
             <div className="settings-popover-root">
-              <button className={`icon-button ${settingsOpen ? 'active' : ''}`} onClick={() => setSettingsOpen(!settingsOpen)} aria-expanded={settingsOpen} aria-label="练习设置" title="练习设置"><Settings2 size={16} /></button>
+              <button className={`icon-button ${settingsOpen ? 'active' : ''}`} onClick={() => setSettingsOpen(!settingsOpen)} aria-expanded={settingsOpen} aria-label={m.practice.settings} title={m.practice.settings}><Settings2 size={16} /></button>
               {settingsOpen && (
-                <div className="practice-settings" role="dialog" aria-label="练习设置" onKeyDown={(event) => { if (event.key === 'Escape') setSettingsOpen(false) }}>
-                  <Switch checked={showHints} onChange={setShowHints} icon={<Lightbulb size={14} />} label="目标提示（H）" />
-                  <Switch checked={settings.metronome} onChange={(value) => updateSettings({ metronome: value })} icon={<Timer size={14} />} label="节拍器（M）" hint="跟节拍和听示范时打拍子" />
-                  <label className="range-field compact"><span className="select-label">节拍器音量</span><input type="range" min={0} max={100} value={Math.round(settings.metronomeVolume * 100)} onChange={(event) => updateSettings({ metronomeVolume: Number(event.target.value) / 100 })} /><output>{Math.round(settings.metronomeVolume * 100)}%</output></label>
-                  <div className="settings-field"><span className="select-label">谱面推进</span>
-                    <Segmented label="谱面推进" size="sm" value={settings.scoreAdvance} onChange={(value) => updateSettings({ scoreAdvance: value })}
-                      options={ADVANCE_CHOICES.map((value) => ({ value, label: ADVANCE_LABELS[value], title: ADVANCE_TITLES[value] }))} />
+                <div className="practice-settings" role="dialog" aria-label={m.practice.settings} onKeyDown={(event) => { if (event.key === 'Escape') setSettingsOpen(false) }}>
+                  <Switch checked={showHints} onChange={setShowHints} icon={<Lightbulb size={14} />} label={m.practice.hints} />
+                  <Switch checked={settings.metronome} onChange={(value) => updateSettings({ metronome: value })} icon={<Timer size={14} />} label={m.practice.metronomeKey} hint={m.practice.metronomeHint} />
+                  <label className="range-field compact"><span className="select-label">{m.common.metronomeVolume}</span><input type="range" min={0} max={100} value={Math.round(settings.metronomeVolume * 100)} onChange={(event) => updateSettings({ metronomeVolume: Number(event.target.value) / 100 })} /><output>{Math.round(settings.metronomeVolume * 100)}%</output></label>
+                  <div className="settings-field"><span className="select-label">{m.common.scoreAdvance}</span>
+                    <Segmented label={m.common.scoreAdvance} size="sm" value={settings.scoreAdvance} onChange={(value) => updateSettings({ scoreAdvance: value })}
+                      options={ADVANCE_CHOICES.map((value) => ({ value, label: m.ribbon.advance[value], title: m.ribbon.advanceTitle[value] }))} />
                   </div>
-                  <div className="settings-field"><span className="select-label">预备拍</span>
-                    <Segmented label="预备拍" size="sm" value={settings.countInBars} onChange={(value) => updateSettings({ countInBars: value })} options={[{ value: 0, label: '无' }, { value: 1, label: '1 小节' }, { value: 2, label: '2 小节' }]} />
+                  <div className="settings-field"><span className="select-label">{m.common.countIn}</span>
+                    <Segmented label={m.common.countIn} size="sm" value={settings.countInBars} onChange={(value) => updateSettings({ countInBars: value })} options={[{ value: 0, label: m.practice.noCountIn }, { value: 1, label: m.common.bars(1) }, { value: 2, label: m.common.bars(2) }]} />
                   </div>
                   {device === 'piano' && (
-                    <div className="settings-field"><span className="select-label">键盘范围</span>
-                      <Segmented<string> label="键盘范围" size="sm" value={String(config.keys)} onChange={(value) => updateDevice('piano', { keys: value === 'fit' ? 'fit' : Number(value) as 49 | 61 | 76 | 88 })}
-                        options={[{ value: '49', label: '49' }, { value: '61', label: '61' }, { value: '76', label: '76' }, { value: '88', label: '88' }, { value: 'fit', label: '按曲目' }]} />
+                    <div className="settings-field"><span className="select-label">{m.common.keyRange}</span>
+                      <Segmented<string> label={m.common.keyRange} size="sm" value={String(config.keys)} onChange={(value) => updateDevice('piano', { keys: value === 'fit' ? 'fit' : Number(value) as 49 | 61 | 76 | 88 })}
+                        options={[{ value: '49', label: '49' }, { value: '61', label: '61' }, { value: '76', label: '76' }, { value: '88', label: '88' }, { value: 'fit', label: m.common.fitSong }]} />
                     </div>
                   )}
-                  <p className="settings-hint">更多：<Link to="/settings">设置</Link> · <Link to="/devices">设备</Link> · 按 <kbd>?</kbd> 看快捷键</p>
+                  <p className="settings-hint">{m.practice.more}<Link to="/settings">{m.nav.settings}</Link> · <Link to="/devices">{m.nav.devices}</Link><Rich text={m.practice.moreShortcuts} /></p>
                 </div>
               )}
             </div>
@@ -922,7 +938,7 @@ function SongPractice({ song }: { song: Song }) {
           steps={steps}
           currentIndex={displayIndex}
           onSelect={selectStep}
-          keyLabel={song.jianpuKey ?? (song.key === 'C 大调' ? '1 = C' : '调性待校对')}
+          keyLabel={song.jianpuKey ?? (song.key === C_MAJOR ? '1 = C' : m.chords.keyToCheck)}
           keyName={song.key}
           meter={song.meter}
           score={score}
@@ -935,7 +951,7 @@ function SongPractice({ song }: { song: Song }) {
           flowBpm={version === 'sequence' && demoPlaying ? bpm : null}
         />
         <div className="score-navigation">
-          <button onClick={() => selectStep(displayIndex - 1)} disabled={displayIndex === 0} aria-label="上一位置"><ChevronLeft size={15} /><span>上一位置</span></button>
+          <button onClick={() => selectStep(displayIndex - 1)} disabled={displayIndex === 0} aria-label={m.practice.previous}><ChevronLeft size={15} /><span>{m.practice.previous}</span></button>
           {totalBars > 1
             ? <BarMinimap totalBars={totalBars} currentBar={Math.max(0, currentBar)} density={density} vocalRuns={vocalRuns} loopBars={loopBarsShown}
                 onJump={jumpToBar} onLoopBars={(first, last) => applyLoop(loopForBars(beats, meter, first, last))} />
@@ -944,7 +960,7 @@ function SongPractice({ song }: { song: Song }) {
           {totalBars > 1
             ? <BarCounter currentBar={Math.max(0, currentBar)} totalBars={totalBars} onJump={jumpToBar} />
             : <span className="bar-counter">{String(displayIndex + 1).padStart(2, '0')} / {String(steps.length).padStart(2, '0')}</span>}
-          <button onClick={() => selectStep(displayIndex + 1)} disabled={displayIndex === steps.length - 1} aria-label="下一位置"><span>下一位置</span><ChevronRight size={15} /></button>
+          <button onClick={() => selectStep(displayIndex + 1)} disabled={displayIndex === steps.length - 1} aria-label={m.practice.next}><span>{m.practice.next}</span><ChevronRight size={15} /></button>
         </div>
       </section>
 
@@ -956,17 +972,17 @@ function SongPractice({ song }: { song: Song }) {
           {loopControl}
           {tempoControl}
           <ImmersiveDevice />
-          <span className="immersive-feedback" aria-live="polite">{feedback}</span>
+          <span className="immersive-feedback" aria-live="polite">{show(m, feedback)}</span>
         </div>
       ) : (
         <section className="practice-feedback" aria-live="polite">
-          <div className="feedback-main"><span className="feedback-pulse" /><div><small>{version === 'score' && player.waiting ? `等你弹 ${targetNotes.map(noteName).join(' + ')}` : '实时反馈'}</small><p>{feedback}</p></div></div>
-          <div className="feedback-target"><small>当前目标</small><strong>{currentStep?.label ?? '暂无'}</strong><span>{targetNotes.map(noteName).join(' + ')}</span></div>
-          <div className="feedback-stat"><small>弹准</small><strong>{liveStats.hit}</strong></div>
-          <div className="feedback-stat"><small>漏 / 错</small><strong>{liveStats.miss} / {liveStats.wrong}</strong></div>
-          <div className="feedback-metric" title={stats.best !== null ? `这首曲子之前最好 ${formatAccuracy(stats.best)}` : '还没有这首曲子的练习记录'}>
-            <small>准确率 · 连对</small>
-            <strong>{formatAccuracy(accuracy)}</strong><span>连对 {liveStats.streak}{stats.best !== null ? ` · 最好 ${formatAccuracy(stats.best)}` : ''}</span>
+          <div className="feedback-main"><span className="feedback-pulse" /><div><small>{version === 'score' && player.waiting ? m.practice.waitingFor(targetNotes.map(noteName).join(' + ')) : m.practice.liveFeedback}</small><p>{show(m, feedback)}</p></div></div>
+          <div className="feedback-target"><small>{m.practice.target}</small><strong>{currentStep ? stepLabel(m, currentStep.label) : m.practice.noTarget}</strong><span>{targetNotes.map(noteName).join(' + ')}</span></div>
+          <div className="feedback-stat"><small>{m.practice.correct}</small><strong>{liveStats.hit}</strong></div>
+          <div className="feedback-stat"><small>{m.practice.missedWrong}</small><strong>{liveStats.miss} / {liveStats.wrong}</strong></div>
+          <div className="feedback-metric" title={stats.best !== null ? m.practice.bestBefore(formatAccuracy(stats.best)) : m.practice.noRecord}>
+            <small>{m.practice.accuracyStreak}</small>
+            <strong>{formatAccuracy(accuracy)}</strong><span>{m.practice.streak(liveStats.streak)}{stats.best !== null ? m.practice.best(formatAccuracy(stats.best)) : ''}</span>
           </div>
         </section>
       )}
@@ -978,7 +994,7 @@ function SongPractice({ song }: { song: Song }) {
           onAgain={() => again()}
           onFaster={faster}
           onLoopBar={loopBar}
-          next={playlist && neighbours.next ? { title: findSong(neighbours.next)?.title ?? '下一首', onNext: () => goToSong(neighbours.next!) } : undefined}
+          next={playlist && neighbours.next ? { title: nextSong ? songTitle(m, nextSong) : m.practice.nextSong, onNext: () => goToSong(neighbours.next!) } : undefined}
         />
       )}
       <SongPicker
@@ -991,7 +1007,7 @@ function SongPractice({ song }: { song: Song }) {
   )
 }
 
-/** Today's plan step 01 ("先听，再弹") is ticked once a demo of the song played to the end. */
+/** Today's plan step 01 ("listen first, then play") is ticked once a demo of the song played to the end. */
 function markListened(songId: string) {
   try {
     const today = new Date().toDateString()

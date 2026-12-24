@@ -47,7 +47,7 @@ for (const mode of MODES) {
   for (const width of WIDTHS) {
     const tag = `${mode}-${width}`
     const height = width >= 1900 ? 1200 : width >= 1500 ? 982 : 900
-    const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1 })
+    const ctx = await browser.newContext({ locale: 'zh-CN', viewport: { width, height }, deviceScaleFactor: 1 })
     // start from a different mode so the run switches into `mode` deep into the song, like the owner did
     await ctx.addInitScript(([start]) => {
       if (sessionStorage.getItem('qa')) return

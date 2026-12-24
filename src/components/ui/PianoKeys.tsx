@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef } from 'react'
+import { useMessages } from '../../i18n'
 import { noteName } from '../../types'
 
 const BLACK = new Set([1, 3, 6, 8, 10])
@@ -23,6 +24,7 @@ export function PianoKeys({ low, high, active = [], target = [], marked = [], on
   velocities?: Record<number, number>
   className?: string
 }) {
+  const m = useMessages()
   const scroller = useRef<HTMLDivElement>(null)
   const keys = useMemo(() => {
     const list: { midi: number; black: boolean; x: number }[] = []
@@ -50,7 +52,7 @@ export function PianoKeys({ low, high, active = [], target = [], marked = [], on
   }, [focus, keys])
 
   return (
-    <div className={`piano-keys ${className}`} ref={scroller} role="group" aria-label={`键盘 ${noteName(low)}–${noteName(high)}`}>
+    <div className={`piano-keys ${className}`} ref={scroller} role="group" aria-label={m.stage.keyboard(noteName(low), noteName(high))}>
       <div className="piano-keys-inner" style={{ width: keys.width, height }}>
         {keys.list.map(({ midi, black, x }) => {
           const state = `${activeSet.has(midi) ? 'active' : ''} ${targetSet.has(midi) ? 'target' : ''} ${markedSet.has(midi) ? 'marked' : ''}`
@@ -62,7 +64,7 @@ export function PianoKeys({ low, high, active = [], target = [], marked = [], on
               type="button"
               className={`piano-key ${black ? 'black' : 'white'} ${state}`}
               style={{ left: x, width: black ? keyWidth * 0.6 : keyWidth, height: black ? height * 0.62 : height }}
-              aria-label={`${name}${targetSet.has(midi) ? '，目标' : ''}${activeSet.has(midi) ? '，按下' : ''}`}
+              aria-label={m.stage.keyState(name, targetSet.has(midi), activeSet.has(midi))}
               aria-pressed={activeSet.has(midi)}
               tabIndex={onNote ? 0 : -1}
               onPointerDown={onNote ? (event) => { event.preventDefault(); onNote(midi) } : undefined}

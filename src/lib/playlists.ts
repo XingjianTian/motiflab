@@ -1,9 +1,10 @@
 import type { Playlist } from '../types'
+import { NEW_PLAYLIST } from '../data/stored'
 
 /** Pure helpers for playlists; the caller stores the result. */
 
 export function createPlaylist(playlists: Playlist[], name: string, id: string, now = new Date().toISOString()): Playlist[] {
-  const trimmed = name.trim() || uniqueName(playlists, '新歌单')
+  const trimmed = name.trim() || uniqueName(playlists, NEW_PLAYLIST)
   return [...playlists, { id, name: trimmed, songIds: [], createdAt: now, updatedAt: now }]
 }
 

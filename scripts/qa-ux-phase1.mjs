@@ -12,7 +12,7 @@ const fail = []
 const browser = await chromium.launch({ channel: 'chrome' })
 
 async function context(width, height) {
-  const ctx = await browser.newContext({ viewport: { width, height } })
+  const ctx = await browser.newContext({ locale: 'zh-CN', viewport: { width, height } })
   const page = await ctx.newPage()
   page.on('pageerror', (error) => fail.push(`${width}: pageerror ${error.message}`))
   page.on('console', (message) => { if (message.type() === 'error' && !/MIDI|favicon|WebGL|GPU/i.test(message.text())) fail.push(`${width}: console ${message.text().slice(0, 160)}`) })

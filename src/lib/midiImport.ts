@@ -1,4 +1,5 @@
 import { noteName, type PracticeStep, type ScoreNote, type Song } from '../types'
+import { ARTISTS, KEY_ORIGINAL, LEVELS } from '../data/stored'
 import { detectChord, jianpuOf } from './chordDetect'
 import { keySignatureName, type MidiFile } from './midi'
 import { doPitchClass, jianpuLabel, parseKey } from './songMeta'
@@ -21,12 +22,12 @@ export function defaultRoles(file: MidiFile): Record<number, TrackRole> {
   return roles
 }
 
-/** Key and beats per bar (in quarter notes) read from the file's meta events. */
+/** Key and beats per bar (in quarter notes) read from the file's meta events; `timeLabel` is null when the file has none. */
 export function midiKeyAndMeter(file: MidiFile) {
   const key = file.keySignature ? keySignatureName(file.keySignature) : null
   const time = file.timeSignature
   const meter = time ? Math.max(1, Math.round(time.numerator * 4 / time.denominator)) : 4
-  return { key, meter, timeLabel: time ? `${time.numerator}/${time.denominator}` : '4/4（文件没写）' }
+  return { key, meter, timeLabel: time ? `${time.numerator}/${time.denominator}` : null }
 }
 
 /** Build a two-hand library song from the chosen tracks. */
@@ -76,12 +77,12 @@ export function midiToSong(file: MidiFile, roles: Record<number, TrackRole>, opt
   return {
     id: options.id,
     title: options.title,
-    artist: '我的 MIDI 导入',
-    key: keyName ?? '原曲调性',
+    artist: ARTISTS.midi,
+    key: keyName ?? KEY_ORIGINAL,
     ...(parsed ? { jianpuKey: jianpuLabel(parsed) } : {}),
     bpm: Math.round(60000000 / tempo),
     meter: options.meter ?? midiKeyAndMeter(file).meter,
-    level: '自选曲',
+    level: LEVELS.own,
     source: 'midi',
     steps,
     score,

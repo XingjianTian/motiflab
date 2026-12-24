@@ -1,4 +1,5 @@
 import type { PracticeSession } from '../types'
+import { messages } from '../i18n'
 
 /** Runs shorter than this with nothing judged are not worth a record. */
 export const MIN_SESSION_SECONDS = 5
@@ -167,22 +168,30 @@ export function recentSongIds(sessions: PracticeSession[], limit = 8) {
   return ids
 }
 
-/** "刚刚", "3 分钟前", "昨天 20:15", "12 月 3 日" */
-export function relativeTime(iso: string, now = new Date()) {
+/** Time of day: "20:15" in Chinese, "8:15 PM" in English */
+export const clockTime = (time: Date, m = messages()) => new Intl.DateTimeFormat(m.locale, m.lang === 'zh'
+  ? { hour: '2-digit', minute: '2-digit', hour12: false }
+  : { hour: 'numeric', minute: '2-digit' }).format(time)
+
+/** When the library was last saved: "20:15" / "8:15 PM" */
+export const savedClock = (at: number, m = messages()) => new Date(at).toLocaleTimeString(m.locale, { hour: m.lang === 'zh' ? '2-digit' : 'numeric', minute: '2-digit' })
+
+/** "just now", "3 min ago", "yesterday, 8:15 PM", "December 3" in the interface language */
+export function relativeTime(iso: string, now = new Date(), m = messages()) {
   const time = new Date(iso)
   const diff = (now.getTime() - time.getTime()) / 1000
   if (!Number.isFinite(diff)) return ''
-  if (diff < 60) return '刚刚'
-  if (diff < 3600) return `${Math.floor(diff / 60)} 分钟前`
+  if (diff < 60) return m.time.justNow
+  if (diff < 3600) return m.time.minutesAgo(Math.floor(diff / 60))
   const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
-  const clock = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false }).format(time)
-  if (time.getTime() >= startOfToday) return `今天 ${clock}`
-  if (time.getTime() >= startOfToday - 86400000) return `昨天 ${clock}`
-  return new Intl.DateTimeFormat('zh-CN', { month: 'long', day: 'numeric' }).format(time)
+  const clock = clockTime(time, m)
+  if (time.getTime() >= startOfToday) return m.time.today(clock)
+  if (time.getTime() >= startOfToday - 86400000) return m.time.yesterday(clock)
+  return new Intl.DateTimeFormat(m.locale, { month: 'long', day: 'numeric' }).format(time)
 }
 
-export function formatDuration(seconds: number) {
-  if (seconds < 60) return `${seconds} 秒`
+export function formatDuration(seconds: number, m = messages()) {
+  if (seconds < 60) return m.time.seconds(seconds)
   const minutes = Math.round(seconds / 60)
-  return minutes < 60 ? `${minutes} 分钟` : `${Math.floor(minutes / 60)} 小时 ${minutes % 60} 分钟`
+  return minutes < 60 ? m.time.minutes(minutes) : m.time.hours(Math.floor(minutes / 60), minutes % 60)
 }
