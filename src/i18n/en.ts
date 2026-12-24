@@ -842,8 +842,8 @@ export const en: Messages = {
     root: 'Root',
     semitones: (count) => n(count, 'semitone'),
     intervalSongs: {
-      1: '“Jaws” theme', 2: '“Happy Birthday”, opening', 3: '“Greensleeves”, opening', 4: '“When the Saints Go Marching In”', 5: '“Here Comes the Bride”',
-      6: '“The Simpsons” theme', 7: '“Twinkle, Twinkle, Little Star”', 8: '“Love Story” theme', 9: '“My Bonnie Lies over the Ocean”', 10: '“Star Trek” theme', 11: '“Take On Me”, chorus', 12: '“Over the Rainbow”, opening',
+      1: '“Jaws” theme', 2: '“Happy Birthday”, notes 2–3', 3: '“Greensleeves”, opening', 4: '“When the Saints Go Marching In”', 5: '“Here Comes the Bride”',
+      6: '“The Simpsons” theme', 7: '“Twinkle, Twinkle, Little Star”, notes 2–3', 8: '“Love Story” theme, notes 3–4', 9: '“My Bonnie Lies over the Ocean”', 10: '“Star Trek” theme', 11: '“Take On Me”, chorus', 12: '“Over the Rainbow”, opening',
     },
     melodic: 'Melodic',
     harmonic: 'Harmonic',
