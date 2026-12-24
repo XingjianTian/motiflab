@@ -1,6 +1,6 @@
 # MotifLab
 
-[English](README.md) · 中文 · [线上版本](https://juanbufu.github.io/motiflab/)
+[English](README.md) · 中文 · [线上版本](https://motiflab.sudox.top/)
 
 个人音乐学习与创作工作台。用一台电钢琴或 Synido TempoPAD C16，完成从单音、简谱和和弦，到伴奏与编曲的持续练习。
 
@@ -38,7 +38,7 @@ npm run build
 
 设置 → 通用里可选「跟随系统」「中文」「English」，选择保存在当前浏览器（`motiflab-language`）。跟随系统时，浏览器语言是中文显示中文，其他显示英文。
 
-网址可以指定语言，优先于已保存的选择，但不会改掉它：`…/motiflab/?lang=en#/library`、`…/motiflab/?lang=zh#/library`（写在路由里的 `#/library?lang=en` 也有效）。其他值忽略。
+网址可以指定语言，优先于已保存的选择，但不会改掉它：`https://motiflab.sudox.top/?lang=en#/library`、`https://motiflab.sudox.top/?lang=zh#/library`（写在路由里的 `#/library?lang=en` 也有效）。其他值忽略。
 
 界面文字在 `src/i18n/zh.ts` 与 `en.ts`，报错在 `errors.zh.ts` 与 `errors.en.ts`，两份的词条必须一致（有测试）。写进曲库的固定中文值在 `src/data/stored.ts`，不随界面语言变化；英文界面怎样显示它们由 `src/i18n/display.ts` 决定。
 

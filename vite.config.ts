@@ -6,7 +6,8 @@ import { createLibraryMiddleware } from './server/libraryBridge.ts'
 
 // https://vite.dev/config/
 export default defineConfig({
-  base: '/motiflab/',
+  // The public site sits at the root of motiflab.sudox.top (set in deploy.yml); local use keeps /motiflab/, which saved library links rely on.
+  base: process.env.MOTIFLAB_BASE ?? '/motiflab/',
   plugins: [react(), {
     name: 'motiflab-local-chordflask',
     configureServer(server) { server.middlewares.use(createChordFlaskMiddleware()) },
