@@ -19,7 +19,7 @@ describe('index.html without scripts', () => {
   })
 
   it('names a preview image by absolute address, with its real size', () => {
-    const base = 'https://xingjiantian.github.io/motiflab/'
+    const base = 'https://juanbufu.github.io/motiflab/'
     expect(meta('og:url')).toBe(base)
     expect(meta('twitter:card')).toBe('summary_large_image')
     expect(meta('twitter:image')).toBe(meta('og:image'))

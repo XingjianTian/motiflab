@@ -1,6 +1,6 @@
 # MotifLab
 
-[English](README.md) · 中文 · [线上版本](https://xingjiantian.github.io/motiflab/)
+[English](README.md) · 中文 · [线上版本](https://juanbufu.github.io/motiflab/)
 
 个人音乐学习与创作工作台。用一台电钢琴或 Synido TempoPAD C16，完成从单音、简谱和和弦，到伴奏与编曲的持续练习。
 

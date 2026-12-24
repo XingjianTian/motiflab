@@ -4,7 +4,7 @@ English · [中文](README.zh-CN.md)
 
 MotifLab is a browser workspace for learning and making music with a digital piano or a Synido TempoPAD C16. Play along with a score, get feedback as you play, explore theory and sketch arrangements. The interface is available in English and Chinese.
 
-**Try it: https://xingjiantian.github.io/motiflab/?lang=en**
+**Try it: https://juanbufu.github.io/motiflab/?lang=en**
 
 ![The MotifLab practice page: a score above a 3D piano keyboard, with live feedback below](public/og-image.png)
 
@@ -42,7 +42,7 @@ The two audio features call tools that are **not included in this repository**. 
 You need Node.js 22.12 or later.
 
 ```bash
-git clone https://github.com/XingjianTian/motiflab.git
+git clone https://github.com/juanbufu/motiflab.git
 cd motiflab
 npm ci
 npm run dev
