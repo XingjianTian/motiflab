@@ -13,7 +13,7 @@ No MIDI device is needed. You can click the on-screen instrument, or turn on the
 ## Features
 
 - **Practice.** Play along step by step, have the music wait for you, or play in time and have your timing judged. Choose both hands, one hand or the melody where the score has one. Loop a passage, change the tempo, use a metronome and count-in, or listen to the demo first.
-- **Feedback and history.** Each note you play is marked right or wrong as you go. Step by step runs are saved with their accuracy and trickiest bars. The home page shows recent sessions and a short plan for today.
+- **Feedback and history.** Each note you play is marked right or wrong as you go. Runs in all three modes are saved when you finish or pause, with their accuracy and trickiest bars (runs under five seconds are not). The home page shows recent sessions and a short plan for today.
 - **3D instrument.** A piano keyboard or a 4 × 4 pad stage shows the target notes and responds as you play.
 - **Free play.** Play without a score, see chord names live, and replay or save what you just played.
 - **Library.** Eight built-in lessons, plus your own songs with favorites, playlists, tags, search and sorting.

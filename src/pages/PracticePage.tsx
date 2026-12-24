@@ -502,7 +502,7 @@ function SongPractice({ song }: { song: Song }) {
     onJudgement: (judgement) => {
       setFeedback(describeJudgement(judgement))
       const tally = tallyRef.current
-      if (!tally) return
+      if (!tally || (judgement.type === 'hit' && judgement.repeat)) return
       const bar = barOfBeat(judgement.beat, meter)
       if (judgement.type === 'hit') tallyHit(tally, judgement.offsetMs, bar)
       else tallyError(tally, judgement.type, bar)
@@ -628,8 +628,7 @@ function SongPractice({ song }: { song: Song }) {
 
   const evaluateNote = useCallback((note: number) => {
     if (version === 'score') {
-      const judgement = player.judge(note)
-      if (judgement) setFeedback(describeJudgement(judgement))
+      player.judge(note)
       return
     }
     if (!practicing || demoPlaying || targetNotes.length === 0) return

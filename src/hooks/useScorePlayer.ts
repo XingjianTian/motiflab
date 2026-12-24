@@ -8,7 +8,7 @@ export type ScoreRunKind = 'listen' | 'practice'
 export type PracticeTiming = 'wait' | 'rhythm'
 /** `beat` is where in the piece the judged note belongs (for per-bar statistics). */
 export type ScoreJudgement =
-  | { type: 'hit'; midi: number; beat: number; offsetMs?: number; groupDone?: boolean }
+  | { type: 'hit'; midi: number; beat: number; offsetMs?: number; groupDone?: boolean; /** pressed again while the rest of its chord is pending: right, but already counted */ repeat?: boolean }
   | { type: 'wrong'; midi: number; beat: number; expected?: number[] }
   | { type: 'miss'; midi: number; beat: number }
 
@@ -25,6 +25,7 @@ type Options = {
   timing: PracticeTiming
   /** Map a written pitch to what the instrument can play (e.g. C16 pad folding) */
   mapNote: (midi: number) => number
+  /** every judgement of a practice run: keys passed to `judge` as well as notes that went by unplayed */
   onJudgement?: (judgement: ScoreJudgement) => void
   onFinish?: (kind: ScoreRunKind) => void
   /** beats of count-in before rhythm practice (default one bar) */
@@ -179,8 +180,9 @@ export function useScorePlayer({ score, isTarget, bpm, meter, timing, mapNote, o
         }
       }
       if (current.kind === 'practice' && !waitMode) {
-        // groups whose window has passed: anything not played is missed
-        while (current.group < current.groups.length && now > current.zero + current.groups[current.group].beat * current.spb + window_) {
+        // groups whose window has passed: anything not played is missed (a laggy device still gets its whole window)
+        const heard = now - Math.max(0, callbacks.current.latencyMs ?? 0) / 1000
+        while (current.group < current.groups.length && heard > current.zero + current.groups[current.group].beat * current.spb + window_) {
           const group = current.groups[current.group]
           group.pitches.filter((pitch) => !group.hit.has(pitch)).forEach((pitch) => {
             setStats((value) => ({ ...value, miss: value.miss + 1 }))
@@ -191,7 +193,7 @@ export function useScorePlayer({ score, isTarget, bpm, meter, timing, mapNote, o
       }
       // also update position here: animation frames pause in background tabs
       setBeat(Math.min((now - current.zero) / current.spb, holdBeat()))
-      const finishedAll = !waitMode || current.group >= current.groups.length
+      const finishedAll = current.group >= current.groups.length
       // a loop ends right at its last beat; the whole piece lets the last notes ring a little
       const tail = options.toBeat === undefined ? 0.3 : 0.02
       if (finishedAll && now > current.zero + current.endBeat * current.spb + tail) {
@@ -219,8 +221,7 @@ export function useScorePlayer({ score, isTarget, bpm, meter, timing, mapNote, o
     current.zero = now - position * current.spb
   }, [])
 
-  /** Judge a key the player pressed during practice. Returns null when not practicing. */
-  const judge = useCallback((pressed: number): ScoreJudgement | null => {
+  const judgeKey = useCallback((pressed: number): ScoreJudgement | null => {
     const current = run.current
     if (!current || current.kind !== 'practice') return null
     // the player hears the note a little after pressing it on a laggy device
@@ -237,7 +238,7 @@ export function useScorePlayer({ score, isTarget, bpm, meter, timing, mapNote, o
         countWrong()
         return { type: 'wrong', midi: pressed, beat: group?.beat ?? position, expected: reachable && group ? group.pitches : undefined }
       }
-      if (group.hit.has(pressed)) return { type: 'hit', midi: pressed, beat: group.beat }
+      if (group.hit.has(pressed)) return { type: 'hit', midi: pressed, beat: group.beat, repeat: true }
       group.hit.add(pressed)
       countHit()
       const groupDone = group.hit.size === group.pitches.length
@@ -264,6 +265,12 @@ export function useScorePlayer({ score, isTarget, bpm, meter, timing, mapNote, o
     countWrong()
     return { type: 'wrong', midi: pressed, beat: position }
   }, [])
+
+  /** Judge a key the player pressed; the result goes to onJudgement (nothing happens when not practicing). */
+  const judge = useCallback((pressed: number) => {
+    const judgement = judgeKey(pressed)
+    if (judgement) callbacks.current.onJudgement?.(judgement)
+  }, [judgeKey])
 
   return { kind, beat, startBeat, waiting, stats, start, stop, judge, retime }
 }
